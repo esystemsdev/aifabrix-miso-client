@@ -1,8 +1,9 @@
 # Initialize application secrets
 
 The Node-only `initSecrets()` helper initializes a Miso client and secret accessor.
-Remote startup uses Miso client ID and secret to obtain a client token, then fetches
-the application's configuration from Miso. The SDK is independent of cloud providers.
+Remote startup authenticates the application and fetches its configuration from
+Miso. The startup helper supports legacy Miso credentials and Keycloak managed
+identity. The SDK is independent of cloud providers.
 
 ```typescript
 import { initSecrets } from "@aifabrix/miso-client/bootstrap";
@@ -41,7 +42,7 @@ MISO_CLIENTSECRET=<injected-by-your-secret-delivery-system>
 Remote mode does not load `.env`. Non-underscore credential names take precedence
 when both aliases are nonempty. Mode selection occurs before any local dotenv
 loading. Unknown modes fail immediately; failures never downgrade to local mode.
-Use `initSecrets()` without options; no external identity provider is accepted.
+Use `initSecrets()` without options for this legacy credential mode.
 
 The first request exchanges credentials at `POST /api/v1/auth/token` using
 `x-client-id` and `x-client-secret`. Miso responds with HTTP 201 and
@@ -57,6 +58,31 @@ normal-runtime foreign-origin/authentication overrides are refused. Each HTTP
 operation has at most three attempts, five seconds per attempt and a 1 MiB response
 cap. Initial grant plus snapshot share a 30-second deadline. Only network failures
 and 429/502/503/504 responses are retried; Retry-After above ten seconds fails safely.
+
+## Managed identity bootstrap
+
+Pass the server's [managed identity configuration](authentication.md#server-managed-identity)
+to `initSecrets(config)`. The SDK obtains the workload bearer from Keycloak and
+uses the bearer and its bound certificate for `POST /api/v1/auth/bootstrap`.
+The managed snapshot supplies configuration and the installation, application
+and environment context. The same runtime client serves normal Miso calls.
+Configuration refresh follows the snapshot lease and Keycloak token renewal
+follows the OAuth expiry.
+
+```typescript
+const runtime = await initSecrets(config);
+try {
+  const databaseUrl = runtime.secrets.require("DATABASE_URL");
+  // Start the service with databaseUrl and runtime.client.
+} finally {
+  await runtime.close();
+}
+```
+
+Qualification through deployed ingress also needs to verify that both the
+Keycloak and Miso routes receive the client's certificate. The SDK integration
+test adapter uses the shared Miso 359 fixture. The CI job needs a published,
+reviewed fixture revision before activation.
 
 ## Refresh, rotation and recovery
 

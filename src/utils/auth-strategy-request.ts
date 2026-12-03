@@ -99,3 +99,21 @@ export function buildAuthStrategyConfig(
     },
   };
 }
+
+/** Select a single principal before a managed request can acquire credentials. */
+export function managedStrategyConfig(
+  strategy: AuthStrategy,
+  config?: AxiosRequestConfig,
+): AxiosRequestConfig {
+  const method = strategy.methods.find((item) =>
+    AuthStrategyHandler.shouldTryMethod(item, strategy),
+  );
+  return {
+    ...buildAuthStrategyConfig(
+      { ...strategy, methods: method ? [method] : [] },
+      null,
+      config,
+    ),
+    misoAnonymousRequest: !method,
+  } as AxiosRequestConfig;
+}

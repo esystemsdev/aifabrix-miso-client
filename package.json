@@ -61,7 +61,8 @@
     "test:bootstrap:package": "node tests/package/bootstrap-runtime.smoke.mjs",
     "test:package:packed": "node tests/package/packed-consumer.smoke.mjs",
     "test:e2e": "node --test tests/e2e/*.test.mjs",
-    "test:encryption:live": "node tests/manual/encryption-live.mjs"
+    "test:encryption:live": "node tests/manual/encryption-live.mjs",
+    "test:e2e:managed": "bash tests/e2e/run-managed-identity.sh"
   },
   "keywords": [
     "aifabrix",

@@ -2,6 +2,58 @@
 
 How to work with tokens, validate them, get user info, and handle login/logout. Minimal examples only.
 
+## Server managed identity
+
+A Node.js service can opt in to Keycloak certificate authentication with a Miso
+controller that supports managed identity. Set the workload's existing client ID,
+the Keycloak realm issuer, the expected Miso audience, and the paths to the
+deployment-provisioned X.509 certificate and private key. Set `caPath` when the
+issuer or receiver uses a private TLS CA.
+
+```typescript
+import { MisoClient, type MisoClientConfig } from "@aifabrix/miso-client";
+
+const config: MisoClientConfig = {
+  controllerUrl: "https://services.example/miso",
+  clientId: "my-workload-client-id",
+  managedIdentity: true,
+  managedIdentityOptions: {
+    issuerUrl: "https://login.example/realms/fabrix",
+    audience: "miso-controller",
+    certificatePath: "/run/secrets/miso-client.crt",
+    privateKeyPath: "/run/secrets/miso-client.key",
+  },
+};
+
+const client = new MisoClient(config);
+try {
+  const roles = await client.requestWithAuthStrategy(
+    "GET",
+    "/api/v1/auth/roles",
+    {
+      methods: ["client-token"],
+    },
+  );
+  // Use the resulting roles.
+} finally {
+  await client.disconnect();
+}
+```
+
+In managed mode the existing `client-token` strategy selects the workload
+principal. The SDK acquires a certificate-bound bearer from Keycloak and presents
+it with the same certificate to the configured Miso HTTPS receiver. The SDK
+renews tokens before expiry and reloads the files when deployment rotates the
+certificate or key. User calls continue to supply their explicit bearer. Each
+request selects a single principal, and a failure never switches credential
+modes. Miso evaluates the workload's RBAC using the verified application and
+environment binding. This SDK sends no tenant selector.
+
+With `managedIdentity` absent or false, existing callers use legacy authentication.
+Keep this server configuration out of browser code. Use
+[managed bootstrap](application-bootstrap.md#managed-identity-bootstrap) when the
+service also needs application configuration at startup.
+
 ## Get token from request
 
 ```typescript
@@ -202,3 +254,12 @@ never replays the failed operation. Streams and other non-replayable payloads ar
 not retried. Calls without an explicit strategy retain their existing behavior.
 External-origin requests do not acquire SDK credentials or use this fallback loop;
 provide external provider credentials explicitly in request config headers.
+
+### Server-only managed options
+
+Import `ManagedIdentityOptions` from `@aifabrix/miso-client/bootstrap` when typing
+protected deployment settings. DataClient does not accept managed options and
+rejects them before initialization, even if `managedIdentity` is false. Use
+MisoClient or `initSecrets` for Node workloads. Explicit human and anonymous calls
+reuse the configured public CA trust without reading or presenting the workload
+certificate or private key.

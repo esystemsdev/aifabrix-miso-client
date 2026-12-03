@@ -3,6 +3,7 @@
  */
 
 import { HttpClient } from "../utils/http-client";
+import { getManagedIdentity } from "../utils/managed-identity";
 import { ApiClient } from "../api";
 import { CacheService } from "./cache.service";
 import {
@@ -74,6 +75,7 @@ export class AuthService {
    * @returns Environment token string; empty string when the token cannot be obtained.
    */
   async getEnvironmentToken(): Promise<string> {
+    if (getManagedIdentity(this.httpClient.config)) return "";
     const correlationId = generateCorrelationId(
       this.httpClient.config.clientId,
     );

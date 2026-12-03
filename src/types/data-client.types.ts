@@ -174,7 +174,10 @@ export interface DataClientConfig {
   /**
    * MisoClient configuration (required for authentication and audit logging)
    */
-  misoConfig: MisoClientConfig;
+  misoConfig: Omit<
+    MisoClientConfig,
+    "managedIdentity" | "managedIdentityOptions"
+  >;
 
   /**
    * Legacy browser token key aliases retained for compatibility cleanup behavior.
