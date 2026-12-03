@@ -37,8 +37,8 @@ import { LoggerContextStorage } from "../services/logger/logger-context-storage"
 import { RequestTarget, createExternalTransport } from "./request-target";
 import {
   getManagedIdentity,
-  isManagedRequest,
   prepareManagedRequest,
+  prepareManagedRetry,
 } from "./managed-identity";
 
 export class InternalHttpClient {
@@ -153,11 +153,9 @@ export class InternalHttpClient {
     this.axios.interceptors.response.use(
       (response: AxiosResponse) => response,
       async (error: AxiosError) => {
-        if (error.response?.status === 401 && isManagedRequest(error.config)) {
-          getManagedIdentity(this.config)?.clear(
-            error.config?.headers.get("Authorization"),
-          );
-        }
+        const session = getManagedIdentity(this.config);
+        if (error.config && prepareManagedRetry(error, session))
+          return this.axios.request(error.config);
         if (error.response) {
           await getRuntimeGuard(this.config)?.response?.(
             error.response.status,

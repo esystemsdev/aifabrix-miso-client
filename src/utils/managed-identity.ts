@@ -13,6 +13,7 @@ type Credential = { token: string; agent: Agent };
 type ManagedRequest = InternalAxiosRequestConfig & {
   misoAnonymousRequest?: boolean;
   misoManagedRequest?: boolean;
+  misoManagedRetried?: boolean;
 };
 
 const sessions = new WeakMap<MisoClientConfig, ManagedIdentitySession>();
@@ -25,6 +26,7 @@ const SESSION_PATHS = new Set([
   "/api/v1/auth/login/device/token",
   "/api/v1/auth/login/device/refresh",
 ]);
+const REPLAYABLE_METHODS = new Set(["get", "head", "options", "put", "delete"]);
 const LEGACY_TOKEN_PATHS = new Set([
   "/api/v1/auth/token",
   "/api/v1/auth/client-token",
@@ -381,4 +383,46 @@ export async function prepareManagedRequest(
 
 export function isManagedRequest(config: unknown): boolean {
   return (config as ManagedRequest | undefined)?.misoManagedRequest === true;
+}
+
+/** A body can be sent again when it is absent or already serialized in memory. */
+function isResendableBody(data: unknown): boolean {
+  return (
+    data === undefined ||
+    data === null ||
+    typeof data === "string" ||
+    data instanceof URLSearchParams ||
+    data instanceof ArrayBuffer ||
+    ArrayBuffer.isView(data)
+  );
+}
+
+/**
+ * Handle a 401 on a managed request: clear the rejected bearer, then prepare
+ * one replay so it acquires a fresh grant. Returns false when the request is
+ * not managed, was already replayed, or cannot be replayed.
+ */
+export function prepareManagedRetry(
+  error: { config?: unknown; response?: { status: number } },
+  session: ManagedIdentitySession | undefined,
+): boolean {
+  const request = error.config as ManagedRequest | undefined;
+  if (
+    error.response?.status !== 401 ||
+    !session ||
+    request?.misoManagedRequest !== true
+  )
+    return false;
+  session.clear(AxiosHeaders.from(request.headers).get("Authorization"));
+  if (
+    request.misoManagedRetried === true ||
+    !REPLAYABLE_METHODS.has((request.method ?? "get").toLowerCase()) ||
+    !isResendableBody(request.data)
+  )
+    return false;
+  request.misoManagedRetried = true;
+  request.misoManagedRequest = false;
+  request.headers = AxiosHeaders.from(request.headers);
+  request.headers.delete("Authorization");
+  return true;
 }

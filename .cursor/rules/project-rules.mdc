@@ -101,6 +101,7 @@ Technologies:
   - Use `onClientTokenRefresh` callback to supply tokens from your backend or a dedicated token service.
   - If using `clientTokenUri` with client credentials, it must point to a token issuer that accepts client id/secret (e.g. app backend or dedicated token service), not necessarily the controller. If the controller’s token endpoint does not accept client credentials, use `clientToken` or `onClientTokenRefresh` only.
 - **User Token**: Provided by application, sent as `Authorization: Bearer <token>`
+- Never expose `clientId` or `clientSecret` to the client application - only the client token
 - **Managed identity**: A Node.js service uses `managedIdentity: true`, the trusted realm issuer and audience, and a deployment-provisioned X.509 certificate and private key. The SDK keeps the bearer cache in memory and scopes it to the certificate. Keycloak issues the token and Miso verifies the certificate binding and authorizes requests.
 - Keep workload credentials and tokens out of browser configuration, responses, and logs.
 
@@ -696,6 +697,7 @@ export class AuthApi {
 
 ## Security Guidelines
 
+- **Client-token only on controller**: Never send `x-client-id` or `x-client-secret` to miso-controller for normal API calls. Only `x-client-token` is accepted by the controller. Obtain the client token via config (`clientToken`/`clientTokenExpiresAt`), callback (`onClientTokenRefresh`), or the initial `/api/v1/auth/token` credential grant. The grant is the only bootstrap request that sends client ID/secret; snapshot and normal API requests use `x-client-token`.
 - Reserve legacy client ID and secret headers for the legacy credential grant. Managed startup uses the configured Keycloak mTLS grant and sends the certificate-bound bearer to Miso on bootstrap and workload requests.
 - Never log `clientId` or `clientSecret`
 - Never expose client credentials to client-side code

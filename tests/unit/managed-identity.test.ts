@@ -19,6 +19,11 @@ import { MisoClient, DataClient } from "../../src";
 import contract from "../fixtures/managed-identity/sdk-oauth-contract.json";
 import { LoggerService } from "../../src/services/logger";
 import type { MisoClientConfig } from "../../src/types/config.types";
+import { AuthTokenApi } from "../../src/api/auth-token.api";
+import type { HttpClient } from "../../src/utils/http-client";
+import { InternalHttpClient } from "../../src/utils/internal-http-client";
+import { extractRequestMetadata } from "../../src/utils/http-client-metadata";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 
 const CLIENT = contract.cacheScope.clientId;
 const AUDIENCE = contract.cacheScope.audience;
@@ -52,7 +57,7 @@ describe("managed server identity", () => {
   }[];
   let wrongAudience: boolean;
   let redirect: boolean;
-  let rejectNext: boolean;
+  let rejectNext: number;
   let includeTenant: boolean;
   let legacySnapshot: boolean;
   let issuerRedirect: boolean;
@@ -170,8 +175,8 @@ describe("managed server identity", () => {
     });
     if (redirect) {
       response.writeHead(302, { Location: origin + "/external" }).end();
-    } else if (rejectNext) {
-      rejectNext = false;
+    } else if (rejectNext > 0) {
+      rejectNext -= 1;
       response.writeHead(401).end(JSON.stringify({ code: "rejected" }));
     } else if (request.url === bootstrapPath) {
       const now = Date.now();
@@ -226,7 +231,7 @@ describe("managed server identity", () => {
     requests = [];
     wrongAudience = false;
     redirect = false;
-    rejectNext = false;
+    rejectNext = 0;
     includeTenant = false;
     legacySnapshot = false;
     issuerRedirect = false;
@@ -347,12 +352,53 @@ describe("managed server identity", () => {
     ]);
     expect(grants[0].peer).not.toBe(rotated);
     expect(requests[1].bearer).not.toBe(requests[0].bearer);
-    rejectNext = true;
+    rejectNext = 1;
+    await expect(workload()).resolves.toMatchObject({ success: true });
+    expect(grants).toHaveLength(3);
+    expect(requests).toHaveLength(4);
+    expect(requests[3].bearer).not.toBe(requests[2].bearer);
+    expect(requests[3].peer).toBe(rotated);
+  });
+
+  it("retries a replayable managed request once after a 401", async () => {
+    await workload();
+    rejectNext = 2;
     await expect(workload()).rejects.toThrow();
     expect(grants).toHaveLength(2);
+    expect(requests).toHaveLength(3);
+    expect(requests[2].bearer).not.toBe(requests[1].bearer);
+    for (const method of ["PUT", "DELETE"] as const) {
+      rejectNext = 1;
+      await expect(
+        client.requestWithAuthStrategy(
+          method,
+          rolesPath,
+          { methods: ["client-token"] },
+          { name: "replayable" },
+        ),
+      ).resolves.toMatchObject({ success: true });
+    }
+    expect(grants).toHaveLength(5);
+    expect(requests).toHaveLength(7);
+    expect(requests[6].bearer).not.toBe(requests[5].bearer);
+  });
+
+  it("does not replay a non-idempotent managed request after a 401", async () => {
     await workload();
-    expect(grants).toHaveLength(3);
-    expect(requests[3].bearer).not.toBe(requests[2].bearer);
+    rejectNext = 1;
+    await expect(
+      client.requestWithAuthStrategy(
+        "POST",
+        rolesPath,
+        { methods: ["client-token"] },
+        { name: "once" },
+      ),
+    ).rejects.toThrow();
+    expect(grants).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+    await workload();
+    expect(grants).toHaveLength(2);
+    expect(requests[2].bearer).not.toBe(requests[0].bearer);
   });
 
   it("renews and coalesces requests at the OAuth expiry margin", async () => {
@@ -435,7 +481,7 @@ describe("managed server identity", () => {
       "Bearer explicit-user",
       undefined,
     ]);
-    rejectNext = true;
+    rejectNext = 1;
     await expect(
       client.requestWithAuthStrategy("GET", rolesPath, {
         methods: ["bearer", "client-token"],
@@ -531,5 +577,137 @@ describe("managed server identity", () => {
     ).rejects.toThrow("closed");
     legacySnapshot = true;
     await expect(initSecrets(config)).rejects.toThrow("protocol-error");
+  });
+
+  it("refuses legacy token endpoints in managed mode", async () => {
+    for (const path of ["/api/v1/auth/token", "/api/v1/auth/client-token"]) {
+      await expect(workload(path)).rejects.toThrow(
+        "Legacy token endpoints are unavailable in managed identity mode",
+      );
+    }
+    const api = new AuthTokenApi({ config } as unknown as HttpClient);
+    await expect(api.getClientToken()).rejects.toThrow(
+      "Browser client token issuance is unavailable in managed identity mode",
+    );
+    await expect(api.generateClientToken()).rejects.toThrow(
+      "Legacy token issuance is unavailable in managed identity mode",
+    );
+    expect(grants).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("validates managed configuration at construction", () => {
+    const options = config.managedIdentityOptions!;
+    const cases: [Partial<MisoClientConfig>, string][] = [
+      [
+        { managedIdentityOptions: undefined },
+        "Missing managed identity configuration",
+      ],
+      [{ clientId: " " }, "Missing managed identity configuration"],
+      [
+        {
+          managedIdentityOptions: {
+            ...options,
+            issuerUrl: "http://127.0.0.1" + issuerPath,
+          },
+        },
+        "Invalid managed identity endpoint",
+      ],
+      [
+        {
+          managedIdentityOptions: {
+            ...options,
+            issuerUrl: origin + issuerPath + "?realm=other",
+          },
+        },
+        "Invalid managed identity endpoint",
+      ],
+      [
+        { controllerUrl: "http://127.0.0.1/miso" },
+        "Invalid managed identity receiver",
+      ],
+    ];
+    for (const [override, message] of cases) {
+      expect(() => new MisoClient({ ...config, ...override })).toThrow(message);
+    }
+    expect(grants).toHaveLength(0);
+  });
+
+  it("refuses a mismatched key and an unreadable trust anchor", async () => {
+    const options = config.managedIdentityOptions!;
+    const mismatched = new MisoClient({
+      ...config,
+      managedIdentityOptions: {
+        ...options,
+        privateKeyPath: join(directory, "work-two.key"),
+      },
+    });
+    const untrusted = new MisoClient({
+      ...config,
+      managedIdentityOptions: {
+        ...options,
+        caPath: join(directory, "missing-ca.pem"),
+      },
+    });
+    try {
+      await expect(
+        mismatched.requestWithAuthStrategy("GET", rolesPath, {
+          methods: ["client-token"],
+        }),
+      ).rejects.toThrow("Managed identity TLS credentials unavailable");
+      await expect(
+        untrusted.requestWithAuthStrategy("GET", rolesPath, { methods: [] }),
+      ).rejects.toThrow("Managed identity receiver trust unavailable");
+      expect(grants).toHaveLength(0);
+      expect(requests).toHaveLength(0);
+    } finally {
+      await mismatched.disconnect();
+      await untrusted.disconnect();
+    }
+  });
+
+  it("sends an explicit user token through authenticatedRequest without the workload grant", async () => {
+    const internal = new InternalHttpClient(config);
+    await expect(
+      internal.authenticatedRequest(
+        "GET",
+        rolesPath,
+        "explicit-user",
+        undefined,
+        undefined,
+        { methods: ["client-token"] },
+      ),
+    ).resolves.toMatchObject({ success: true });
+    expect(grants).toHaveLength(0);
+    expect(requests).toEqual([
+      expect.objectContaining({
+        path: "/miso" + rolesPath,
+        bearer: "Bearer explicit-user",
+        peer: "",
+        legacy: undefined,
+      }),
+    ]);
+  });
+
+  it("keeps the managed workload bearer out of audit metadata", () => {
+    const userToken =
+      segment({ alg: "none" }) + "." + segment({ sub: "user-1" }) + ".";
+    function metadata(managed: boolean) {
+      const request = {
+        headers: { authorization: "Bearer " + userToken },
+        metadata: { startTime: Date.now(), method: "GET", url: rolesPath },
+        misoManagedRequest: managed,
+      } as unknown as InternalAxiosRequestConfig;
+      const response = {
+        config: request,
+        status: 200,
+        headers: {},
+        data: {},
+      } as unknown as AxiosResponse;
+      return extractRequestMetadata(response, null, config);
+    }
+    expect(metadata(true)?.authHeader).toBeUndefined();
+    expect(metadata(true)?.userId).toBeNull();
+    expect(metadata(false)?.authHeader).toBe("Bearer " + userToken);
   });
 });
