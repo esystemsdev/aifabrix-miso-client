@@ -23,6 +23,7 @@ import { AuthTokenApi } from "../../src/api/auth-token.api";
 import type { HttpClient } from "../../src/utils/http-client";
 import { InternalHttpClient } from "../../src/utils/internal-http-client";
 import { extractRequestMetadata } from "../../src/utils/http-client-metadata";
+import { getManagedIdentity } from "../../src/utils/managed-identity";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 
 const CLIENT = contract.cacheScope.clientId;
@@ -714,5 +715,130 @@ describe("managed server identity", () => {
     expect(metadata(true)?.authHeader).toBeUndefined();
     expect(metadata(true)?.userId).toBeNull();
     expect(metadata(false)?.authHeader).toBe("Bearer " + userToken);
+  });
+
+  it("stays on the legacy client-token path unless managedIdentity is true", async () => {
+    const received: IncomingMessage["headers"][] = [];
+    const legacy = createPlainServer((request, response) => {
+      received.push(request.headers);
+      response.setHeader("Content-Type", "application/json");
+      response.end(
+        JSON.stringify({ success: true, timestamp: new Date().toISOString() }),
+      );
+    });
+    await new Promise<void>((resolve) =>
+      legacy.listen(0, "127.0.0.1", resolve),
+    );
+    try {
+      const { port } = legacy.address() as AddressInfo;
+      for (const managedIdentity of [undefined, false]) {
+        const optionsOnly = {
+          ...config,
+          managedIdentity,
+          clientSecret: undefined,
+          clientTokenExpiresAt: new Date(Date.now() + 3_600_000),
+        };
+        expect(getManagedIdentity(optionsOnly)).toBeUndefined();
+        const plain = new MisoClient({
+          ...optionsOnly,
+          controllerUrl: "http://127.0.0.1:" + port,
+        });
+        const secure = new MisoClient(optionsOnly);
+        try {
+          await expect(
+            plain.requestWithAuthStrategy("GET", rolesPath, {
+              methods: ["client-token"],
+            }),
+          ).resolves.toMatchObject({ success: true });
+          await expect(
+            secure.requestWithAuthStrategy("GET", rolesPath, {
+              methods: ["client-token"],
+            }),
+          ).rejects.toThrow();
+        } finally {
+          await plain.disconnect();
+          await secure.disconnect();
+        }
+      }
+      await settleAudit();
+      expect(received).toHaveLength(2);
+      for (const headers of received) {
+        expect(headers["x-client-token"]).toBe("unused-legacy-token");
+        expect(headers.authorization).toBeUndefined();
+      }
+      expect(grants).toHaveLength(0);
+      expect(requests).toHaveLength(0);
+    } finally {
+      await new Promise<void>((resolve) => legacy.close(() => resolve()));
+    }
+  });
+
+  it("keeps initSecrets on the deployment mode unless managedIdentity is true", async () => {
+    const previous = process.env.MISO_AUTH_MODE;
+    process.env.MISO_AUTH_MODE = "unknown-fixture-mode";
+    try {
+      for (const managedIdentity of [false, undefined]) {
+        await expect(
+          initSecrets({ ...config, managedIdentity }),
+        ).rejects.toThrow("unknown-auth-mode");
+      }
+    } finally {
+      if (previous === undefined)
+        Reflect.deleteProperty(process.env, "MISO_AUTH_MODE");
+      else process.env.MISO_AUTH_MODE = previous;
+    }
+    expect(grants).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("neither replays nor clears the workload grant after a 401 on a caller bearer", async () => {
+    await workload();
+    rejectNext = 1;
+    await expect(
+      client.requestWithAuthStrategy("GET", rolesPath, {
+        methods: ["bearer"],
+        bearerToken: "explicit-user",
+      }),
+    ).rejects.toThrow();
+    rejectNext = 1;
+    await expect(
+      new InternalHttpClient(config).authenticatedRequest(
+        "GET",
+        rolesPath,
+        "explicit-user",
+      ),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(3);
+    expect(requests[1].bearer).toBe("Bearer explicit-user");
+    expect(requests[2].bearer).toBe("Bearer explicit-user");
+    await workload();
+    expect(grants).toHaveLength(1);
+    expect(requests).toHaveLength(4);
+    expect(requests[3].bearer).toBe(requests[0].bearer);
+    await settleAudit();
+  });
+
+  it("fails closed when a replay joins a resolve that began before the 401 cleared the grant", async () => {
+    await workload();
+    const session = getManagedIdentity(config)!;
+    const real = session.credentials.bind(session);
+    // Started before the 401 clears the cache, so it settles with the bearer the receiver rejects.
+    const joined = real();
+    let calls = 0;
+    jest
+      .spyOn(session, "credentials")
+      .mockImplementation(() => (++calls === 2 ? joined : real()));
+    rejectNext = 2;
+    await expect(workload()).rejects.toThrow();
+    expect(calls).toBe(2);
+    expect(grants).toHaveLength(1);
+    expect(requests).toHaveLength(3);
+    expect(requests[1].bearer).toBe(requests[0].bearer);
+    expect(requests[2].bearer).toBe(requests[0].bearer);
+    await workload();
+    expect(grants).toHaveLength(2);
+    expect(requests).toHaveLength(4);
+    expect(requests[3].bearer).not.toBe(requests[0].bearer);
+    await settleAudit();
   });
 });
