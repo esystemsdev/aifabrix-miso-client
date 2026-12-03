@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-03
+
+### Added
+
+- Managed identity for server-side Node workloads, opt-in and off by default.
+  Set `managedIdentity: true` with `managedIdentityOptions` (`issuerUrl`,
+  `audience`, `certificatePath`, `privateKeyPath`, optional `caPath`); the
+  existing `clientId` and `controllerUrl` are reused. The SDK obtains a
+  certificate-bound OAuth bearer from the Keycloak issuer over mTLS and sends it
+  to the controller instead of a client token or client secret.
+- Bearer cache keyed by issuer, client, audience and certificate fingerprint,
+  with renewal before expiry, one shared in-flight renewal, and clearing when the
+  deployed certificate changes.
+- Managed bootstrap: `initSecrets` accepts an optional config and, in managed
+  mode, reads the configuration-only snapshot from `POST /api/v1/auth/bootstrap`.
+- `ManagedIdentityOptions` and `ManagedBootstrapSnapshot` types from the Node
+  bootstrap entry.
+
+### Changed
+
+- In managed mode, a 401 from the controller clears the rejected bearer and
+  replays the request once when the method can be replayed (GET, HEAD, OPTIONS,
+  PUT, DELETE) and its body can be sent again; POST and PATCH are not replayed.
+- In managed mode, the legacy client-token endpoints and helpers
+  (`getClientToken`, `generateClientToken`, `/api/v1/auth/token`,
+  `/api/v1/auth/validate-client-token`) refuse instead of falling back, and
+  authenticated requests do not follow redirects.
+- Legacy mode is unchanged: without `managedIdentity`, requests, bootstrap and
+  the client-token flow behave as in 5.2.2.
+
+### Technical
+
+- Shared OAuth contract fixture with the Python SDK under
+  `tests/fixtures/managed-identity/`, and a local managed-identity E2E runner
+  (`pnpm run test:e2e:managed`). The GitHub Actions E2E job is still open.
+- Tests for refusals, constructor validation, certificate and key mismatch,
+  unreadable CA path, and the single 401 replay.
+
 ## [5.2.2] - 2026-11-14
 
 ### Fixed
