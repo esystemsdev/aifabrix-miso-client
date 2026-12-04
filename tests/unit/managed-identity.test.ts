@@ -216,7 +216,7 @@ describe("managed server identity", () => {
         key: readFileSync(serverMaterial.key),
         ca: [readFileSync(workOne.cert), readFileSync(workTwo.cert)],
         requestCert: true,
-        rejectUnauthorized: false,
+        rejectUnauthorized: true,
       },
       handle,
     );
@@ -267,6 +267,12 @@ describe("managed server identity", () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(directory, { recursive: true, force: true });
   });
+
+  /** HttpClient audits on a zero-delay timer; let it run while the audit spy is still installed. */
+  async function settleAudit() {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 
   function workload(path = rolesPath) {
     return client.requestWithAuthStrategy("GET", path, {
@@ -463,6 +469,9 @@ describe("managed server identity", () => {
   });
 
   it("keeps explicit user and anonymous calls out of workload acquisition", async () => {
+    // The server requires a trusted client certificate. User and anonymous
+    // calls carry no workload certificate, so the handshake refuses them before
+    // any request or grant; a workload call on the same server then succeeds.
     for (const strategy of [
       { methods: ["bearer", "client-token"], bearerToken: "explicit-user" },
       { methods: [] },
@@ -472,24 +481,16 @@ describe("managed server identity", () => {
           ...strategy,
           methods: [...strategy.methods],
         }),
-      ).resolves.toMatchObject({ success: true });
+      ).rejects.toThrow(/certificate required/);
     }
     expect(grants).toHaveLength(0);
-    expect(requests).toHaveLength(2);
-    expect(requests.map(({ peer }) => peer)).toEqual(["", ""]);
-    expect(requests.map(({ bearer }) => bearer)).toEqual([
-      "Bearer explicit-user",
-      undefined,
-    ]);
-    rejectNext = 1;
-    await expect(
-      client.requestWithAuthStrategy("GET", rolesPath, {
-        methods: ["bearer", "client-token"],
-        bearerToken: "explicit-user",
-      }),
-    ).rejects.toThrow();
-    expect(grants).toHaveLength(0);
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(0);
+    await expect(workload()).resolves.toMatchObject({ success: true });
+    expect(grants).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].peer).not.toBe("");
+    expect(requests[0].peer).toBe(grants[0].peer);
+    await settleAudit();
   });
 
   it("uses the credential-free transport for an external origin", async () => {
@@ -677,16 +678,20 @@ describe("managed server identity", () => {
         undefined,
         { methods: ["client-token"] },
       ),
-    ).resolves.toMatchObject({ success: true });
+    ).rejects.toThrow(/certificate required/);
+    // No workload certificate and no grant: the handshake refused the user call.
     expect(grants).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+    await expect(workload()).resolves.toMatchObject({ success: true });
+    expect(grants).toHaveLength(1);
     expect(requests).toEqual([
       expect.objectContaining({
         path: "/miso" + rolesPath,
-        bearer: "Bearer explicit-user",
-        peer: "",
-        legacy: undefined,
+        peer: grants[0].peer,
       }),
     ]);
+    expect(requests[0].peer).not.toBe("");
+    await settleAudit();
   });
 
   it("keeps the managed workload bearer out of audit metadata", () => {
