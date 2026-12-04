@@ -11,6 +11,7 @@ import {
   diagnosticData,
 } from "./diagnostic-sanitizer";
 import { resolveControllerUrl } from "./controller-url-resolver";
+import { isManagedRequest } from "./managed-identity";
 
 export interface RequestMetadata {
   startTime: number;
@@ -99,7 +100,9 @@ function extractBasicMetadata(
   const url = metadata.url || "";
   const baseURL = metadata.baseURL || resolveControllerUrl(misoConfig);
   const fullUrl = `${baseURL}${url}`;
-  const authHeader = config.headers?.authorization as string | undefined;
+  const authHeader = isManagedRequest(config)
+    ? undefined
+    : (config.headers?.authorization as string | undefined);
   const userId = extractUserIdFromToken(authHeader);
 
   return {

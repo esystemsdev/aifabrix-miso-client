@@ -1,3 +1,5 @@
+import type { ManagedIdentityOptions } from "../bootstrap/types";
+
 /**
  * Configuration types for MisoClient
  */
@@ -74,6 +76,9 @@ export interface MisoClientConfig {
   // (e.g. `"/miso"`) when same-origin; server-side must be a full URL.
   controllerUrl?: string; // Optional: Fallback URL for both environments
   clientSecret?: string; // Optional if using clientToken pattern
+  /** Opt in to certificate-bound Keycloak authentication for this Node workload. */
+  managedIdentity?: boolean;
+  managedIdentityOptions?: ManagedIdentityOptions;
 
   // Optional: Public URL for browser/Vite environments (accessible from
   // internet). Full URL, may include a virtual-directory path. In the **browser**

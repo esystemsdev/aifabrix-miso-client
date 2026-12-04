@@ -1,5 +1,6 @@
 import { MisoClient } from "../miso-client";
 import type { MisoClientConfig } from "../types/config.types";
+import { resolveControllerUrl } from "../utils/controller-url-resolver";
 import { registerRuntimeGuard } from "../utils/runtime-guard";
 import { abortable } from "./transport";
 import { managedRequestPolicy } from "./request-policy";
@@ -7,6 +8,7 @@ import {
   BootstrapContext,
   BootstrapError,
   BootstrapSnapshot,
+  ManagedBootstrapSnapshot,
   RuntimeInvalidationReason,
   SecretsRuntime,
 } from "./types";
@@ -14,7 +16,7 @@ import {
 /** Private state is deliberately absent from runtime diagnostics/serialization. */
 export class RuntimeState {
   private values: Record<string, string> = Object.create(null);
-  private snapshot?: BootstrapSnapshot;
+  private snapshot?: ManagedBootstrapSnapshot | BootstrapSnapshot;
   private rejectedToken?: string;
   private received = 0;
   private monotonic = 0;
@@ -34,8 +36,13 @@ export class RuntimeState {
     private readonly fetch?: (
       signal: AbortSignal,
       token?: string | null,
-    ) => Promise<BootstrapSnapshot>,
+    ) => Promise<ManagedBootstrapSnapshot | BootstrapSnapshot>,
   ) {}
+
+  private get legacySnapshot(): BootstrapSnapshot | undefined {
+    const snapshot = this.snapshot;
+    return snapshot && "clientToken" in snapshot ? snapshot : undefined;
+  }
 
   async start(): Promise<void> {
     if (this.fetch) await this.refresh();
@@ -68,21 +75,20 @@ export class RuntimeState {
 
   async token(): Promise<string | undefined> {
     this.assertValid();
-    if (!this.fetch) return undefined;
+    if (!this.legacySnapshot) return undefined;
     if (
-      !this.snapshot ||
-      this.snapshot.clientToken === this.rejectedToken ||
-      this.now() >= Date.parse(this.snapshot.clientTokenExpiresAt) - 30000
+      this.legacySnapshot.clientToken === this.rejectedToken ||
+      this.now() >= Date.parse(this.legacySnapshot.clientTokenExpiresAt) - 30000
     )
       await this.refresh();
     this.assertValid();
     if (
-      !this.snapshot ||
-      this.snapshot.clientToken === this.rejectedToken ||
-      this.now() >= Date.parse(this.snapshot.clientTokenExpiresAt) - 30000
+      !this.legacySnapshot ||
+      this.legacySnapshot.clientToken === this.rejectedToken ||
+      this.now() >= Date.parse(this.legacySnapshot.clientTokenExpiresAt) - 30000
     )
       throw new BootstrapError("unavailable");
-    return this.snapshot.clientToken;
+    return this.legacySnapshot.clientToken;
   }
 
   /** Handle only typed bootstrap failures; never replay the failed operation. */
@@ -100,16 +106,21 @@ export class RuntimeState {
     } else if (
       status === 401 &&
       code === "bootstrap_token_expired" &&
-      token === this.snapshot?.clientToken
+      token === this.legacySnapshot?.clientToken
     ) {
-      this.rejectedToken = this.snapshot.clientToken;
+      this.rejectedToken = this.legacySnapshot?.clientToken;
       // Retain the original API failure; later requests obey the refresh cooldown.
       await this.token().catch(() => undefined);
     }
   }
 
   requestPolicy(controllerUrl: string) {
-    return this.fetch ? managedRequestPolicy(controllerUrl) : undefined;
+    if (!this.fetch) return undefined;
+    const prepare = managedRequestPolicy(controllerUrl);
+    return (request: Parameters<typeof prepare>[0]) => {
+      this.assertValid();
+      prepare(request);
+    };
   }
 
   private async refresh(): Promise<void> {
@@ -126,13 +137,13 @@ export class RuntimeState {
 
   /** Never recursively refresh to obtain the credential for refresh itself. */
   private refreshAuthorization(): string | null | undefined {
-    if (!this.snapshot) return undefined;
+    if (!this.legacySnapshot) return undefined;
     if (
-      this.snapshot.clientToken === this.rejectedToken ||
-      this.now() >= Date.parse(this.snapshot.clientTokenExpiresAt) - 30000
+      this.legacySnapshot.clientToken === this.rejectedToken ||
+      this.now() >= Date.parse(this.legacySnapshot.clientTokenExpiresAt) - 30000
     )
       return null;
-    return this.snapshot.clientToken;
+    return this.legacySnapshot.clientToken;
   }
 
   private async performRefresh(): Promise<void> {
@@ -151,7 +162,7 @@ export class RuntimeState {
     }
   }
 
-  private accept(snapshot: BootstrapSnapshot): void {
+  private accept(snapshot: ManagedBootstrapSnapshot | BootstrapSnapshot): void {
     if (
       this.context &&
       Object.keys(this.context).some(
@@ -161,7 +172,11 @@ export class RuntimeState {
       )
     )
       throw new BootstrapError("protocol-error");
-    if (this.snapshot && this.snapshot.clientId !== snapshot.clientId)
+    if (
+      this.snapshot &&
+      this.legacySnapshot?.clientId !==
+        ("clientId" in snapshot ? snapshot.clientId : undefined)
+    )
       throw new BootstrapError("protocol-error");
     const names = new Set([
       ...Object.keys(this.values),
@@ -241,16 +256,16 @@ export class RuntimeState {
 
   config(url: string): MisoClientConfig {
     this.assertValid();
-    if (!this.snapshot) throw new BootstrapError("unavailable");
+    if (!this.legacySnapshot) throw new BootstrapError("unavailable");
     return {
-      clientId: this.snapshot.clientId,
+      clientId: this.legacySnapshot.clientId,
       controllerUrl: url,
       onClientTokenRefresh: async () => ({
         token: (await this.token())!,
         expiresIn: Math.max(
           1,
           Math.floor(
-            (Date.parse(this.snapshot!.clientTokenExpiresAt) -
+            (Date.parse(this.legacySnapshot!.clientTokenExpiresAt) -
               30000 -
               this.now()) /
               1000,
@@ -315,7 +330,11 @@ export async function createRuntime(
 ): Promise<SecretsRuntime> {
   registerRuntimeGuard(config, {
     token: () => state.token(),
-    prepare: state.requestPolicy(config.controllerUrl || ""),
+    prepare: state.requestPolicy(
+      config.managedIdentity
+        ? resolveControllerUrl(config)
+        : config.controllerUrl || "",
+    ),
     response: (status, data, token) => state.response(status, data, token),
   });
   const client = new MisoClient(config);

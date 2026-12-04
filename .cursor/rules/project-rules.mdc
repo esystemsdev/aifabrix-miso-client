@@ -50,12 +50,13 @@ Technologies:
 
 ### HTTP Client Pattern
 
-- `HttpClient` manages client token automatically via Axios interceptors
-- Client token is fetched from `/api/auth/token` using `clientId` and `clientSecret`
-- Client token is sent as `x-client-token` header (lowercase)
+- `HttpClient` selects application credentials through Axios interceptors.
+- Legacy mode uses `x-client-token`. Managed mode uses a Keycloak bearer bound
+  to the workload certificate and presents that certificate on the Miso request.
 - User tokens are sent as `Authorization: Bearer <token>`
 - Always use `authenticatedRequest()` for user-authenticated requests
-- Use `request()` for unauthenticated requests (client token is automatic)
+- Use `request()` for default application authentication and an empty auth
+  strategy for an explicitly anonymous managed request.
 
 ### API Layer Pattern
 
@@ -94,13 +95,15 @@ Technologies:
 
 ### Token Management
 
-- **Controller policy**: All miso-controller API calls use **only** `x-client-token` for client authentication. The controller does not accept `x-client-id` or `x-client-secret` on normal API endpoints.
-- **Client Token**: Automatically added to all controller requests as `x-client-token` header (lowercase). Recommended ways to obtain the client token:
+- **Controller policy**: Send application credentials only to the configured Miso receiver. Reserve legacy client ID and secret headers for the legacy token grant.
+- **Legacy client token**: Automatically added as `x-client-token` on controller requests. Recommended ways to obtain the client token:
   - Provide `clientToken` and `clientTokenExpiresAt` in config (e.g. from app backend or env).
   - Use `onClientTokenRefresh` callback to supply tokens from your backend or a dedicated token service.
   - If using `clientTokenUri` with client credentials, it must point to a token issuer that accepts client id/secret (e.g. app backend or dedicated token service), not necessarily the controller. If the controller’s token endpoint does not accept client credentials, use `clientToken` or `onClientTokenRefresh` only.
 - **User Token**: Provided by application, sent as `Authorization: Bearer <token>`
 - Never expose `clientId` or `clientSecret` to the client application - only the client token
+- **Managed identity**: A Node.js service uses `managedIdentity: true`, the trusted realm issuer and audience, and a deployment-provisioned X.509 certificate and private key. The SDK keeps the bearer cache in memory and scopes it to the certificate. Keycloak issues the token and Miso verifies the certificate binding and authorizes requests.
+- Keep workload credentials and tokens out of browser configuration, responses, and logs.
 
 ### API Endpoints
 
@@ -695,11 +698,11 @@ export class AuthApi {
 ## Security Guidelines
 
 - **Client-token only on controller**: Never send `x-client-id` or `x-client-secret` to miso-controller for normal API calls. Only `x-client-token` is accepted by the controller. Obtain the client token via config (`clientToken`/`clientTokenExpiresAt`), callback (`onClientTokenRefresh`), or the initial `/api/v1/auth/token` credential grant. The grant is the only bootstrap request that sends client ID/secret; snapshot and normal API requests use `x-client-token`.
+- Reserve legacy client ID and secret headers for the legacy credential grant. Managed startup uses the configured Keycloak mTLS grant and sends the certificate-bound bearer to Miso on bootstrap and workload requests.
 - Never log `clientId` or `clientSecret`
 - Never expose client credentials to client-side code
 - Mask sensitive data in logs (use DataMasker)
-- Client token is not a Bearer token - it goes in `x-client-token` header
-- User token goes in `Authorization: Bearer <token>` header
+- Put legacy client tokens in `x-client-token`. Put a user or managed workload bearer in `Authorization`. Select one principal for a managed request.
 
 ## Performance Guidelines
 

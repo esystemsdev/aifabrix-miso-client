@@ -1,8 +1,13 @@
 import axios from "axios";
 import { setTimeout as delay } from "node:timers/promises";
-import { BootstrapError, BootstrapSnapshot } from "./types";
-import { validateSnapshot } from "./validation";
+import {
+  BootstrapError,
+  BootstrapSnapshot,
+  ManagedBootstrapSnapshot,
+} from "./types";
+import { validateManagedSnapshot, validateSnapshot } from "./validation";
 import { parseBrokerJson } from "./json";
+import type { Agent } from "node:https";
 
 interface BootstrapRequest<T> {
   url: string;
@@ -10,6 +15,7 @@ interface BootstrapRequest<T> {
   body?: { protocolVersion: number };
   status: number;
   parse: (body: unknown) => T;
+  httpsAgent?: Agent;
 }
 
 /** Bound even providers that fail to honor cancellation. */
@@ -59,6 +65,11 @@ async function request<T>(input: BootstrapRequest<T>, signal: AbortSignal) {
         signal: attemptSignal,
         timeout: 5000,
         maxRedirects: 0,
+        ...(input.httpsAgent && {
+          adapter: "http",
+          httpsAgent: input.httpsAgent,
+          proxy: false as const,
+        }),
         maxContentLength: 1048576,
         maxBodyLength: 1048576,
         responseType: "text",
@@ -208,6 +219,30 @@ export async function fetchSnapshot(
         if (envelope?.success !== true || Object.keys(envelope).length !== 2)
           throw new BootstrapError("protocol-error");
         return validateSnapshot(envelope.data);
+      },
+    },
+    signal,
+  );
+}
+
+/** Managed bootstrap uses the same certificate as the issuer grant. */
+export async function fetchManagedSnapshot(
+  credentials: { token: string; agent: Agent },
+  url: string,
+  signal: AbortSignal,
+): Promise<ManagedBootstrapSnapshot> {
+  return bounded(
+    {
+      url,
+      status: 200,
+      httpsAgent: credentials.agent,
+      headers: { Authorization: `Bearer ${credentials.token}` },
+      body: { protocolVersion: 1 },
+      parse: (body) => {
+        const envelope = body as { success?: unknown; data?: unknown };
+        if (envelope?.success !== true || Object.keys(envelope).length !== 2)
+          throw new BootstrapError("protocol-error");
+        return validateManagedSnapshot(envelope.data);
       },
     },
     signal,

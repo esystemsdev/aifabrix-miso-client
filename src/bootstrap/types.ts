@@ -25,16 +25,19 @@ export interface SecretsRuntime {
   close(): Promise<void>;
 }
 
-export interface BootstrapSnapshot {
+export interface ManagedBootstrapSnapshot {
   protocolVersion: 1;
   issuedAt: string;
   context: BootstrapContext;
-  clientId: string;
-  clientToken: string;
-  clientTokenExpiresAt: string;
   configuration: Record<string, string>;
   refreshAfter: string;
   expiresAt: string;
+}
+
+export interface BootstrapSnapshot extends ManagedBootstrapSnapshot {
+  clientId: string;
+  clientToken: string;
+  clientTokenExpiresAt: string;
 }
 
 /** Fixed messages prevent transport errors from exposing credentials. */
@@ -43,4 +46,15 @@ export class BootstrapError extends Error {
     super(`Miso initialization failed (${code})`);
     this.name = "BootstrapError";
   }
+}
+
+/** Protected deployment settings for a Node workload already enrolled in Miso. */
+export interface ManagedIdentityOptions {
+  /** Trusted HTTPS Keycloak realm issuer, including /realms/<realm>. */
+  issuerUrl: string;
+  /** Expected receiving API audience. Miso enforces it on incoming tokens. */
+  audience: string;
+  certificatePath: string;
+  privateKeyPath: string;
+  caPath?: string;
 }

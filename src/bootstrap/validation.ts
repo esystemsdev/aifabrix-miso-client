@@ -1,12 +1,13 @@
-import { BootstrapError, BootstrapSnapshot } from "./types";
+import {
+  BootstrapError,
+  BootstrapSnapshot,
+  ManagedBootstrapSnapshot,
+} from "./types";
 
-const FIELDS = [
+const CONFIGURATION_FIELDS = [
   "protocolVersion",
   "issuedAt",
   "context",
-  "clientId",
-  "clientToken",
-  "clientTokenExpiresAt",
   "configuration",
   "refreshAfter",
   "expiresAt",
@@ -72,23 +73,46 @@ function configuration(value: unknown): void {
  */
 export function validateSnapshot(value: unknown): BootstrapSnapshot {
   const data = record(value);
-  exact(data, FIELDS);
+  exact(data, [
+    ...CONFIGURATION_FIELDS,
+    "clientId",
+    "clientToken",
+    "clientTokenExpiresAt",
+  ]);
+  validateConfigurationSnapshot(data);
+  text(data.clientId, 256);
+  text(data.clientToken, 65536);
+  if (
+    timestamp(data.clientTokenExpiresAt) !==
+    timestamp(data.issuedAt) + 300000
+  )
+    invalid();
+  return data as unknown as BootstrapSnapshot;
+}
+
+/** Managed renewals carry configuration and a lease, without application credentials. */
+export function validateManagedSnapshot(
+  value: unknown,
+): ManagedBootstrapSnapshot {
+  const data = record(value);
+  exact(data, CONFIGURATION_FIELDS);
+  validateConfigurationSnapshot(data);
+  return data as unknown as ManagedBootstrapSnapshot;
+}
+
+function validateConfigurationSnapshot(data: Record<string, unknown>): void {
   if (data.protocolVersion !== 1) invalid();
   const context = record(data.context);
   exact(context, CONTEXT);
   CONTEXT.forEach((key) => text(context[key], 128));
-  text(data.clientId, 256);
-  text(data.clientToken, 65536);
   configuration(data.configuration);
   validateTimes(data);
-  return data as unknown as BootstrapSnapshot;
 }
 function validateTimes(data: Record<string, unknown>): void {
   const issue = timestamp(data.issuedAt);
   if (Math.abs(Date.now() - issue) > 30000) invalid();
   const deltas = {
     refreshAfter: 120000,
-    clientTokenExpiresAt: 300000,
     expiresAt: 900000,
   };
   for (const [key, delta] of Object.entries(deltas)) {
