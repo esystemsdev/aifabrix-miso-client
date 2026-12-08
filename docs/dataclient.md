@@ -244,3 +244,32 @@ Notes:
 - Browser auth requests use runtime-memory token reads and deterministic stale-auth cleanup.
 - In split-port dev, resolve API `baseUrl` with `resolveBrowserApiBaseUrl` so cookies and proxy paths stay on the UI origin.
 - Public API outputs remain camelCase.
+
+## Managed identity migration
+
+Managed signing and receiver verification are Node-only APIs. Do not pass server keys, managed
+options or managed Bearer tokens to DataClient. The existing browser token helper and login flow
+remain supported during migration. Browser apps can opt into Miso 359's public PKCE routes by
+importing the browser-only helpers:
+
+```typescript
+import {
+  beginBrowserPkceLogin,
+  finishBrowserPkceLogin,
+} from "@aifabrix/miso-client/browser-pkce";
+
+const options = {
+  controllerUrl: "https://services.example/miso",
+  redirectUri: "https://app.example/auth/callback",
+};
+
+// On the sign-in page:
+window.location.assign(await beginBrowserPkceLogin(options));
+
+// On the registered callback page:
+const user = await finishBrowserPkceLogin(options);
+```
+
+Register the exact callback URI in Miso and use the same options on both pages. Miso sets the
+user session cookies on callback. The helper validates state and removes the verifier and callback
+parameters before exchanging the code. Subsequent requests use the established user session.

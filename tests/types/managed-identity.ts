@@ -4,10 +4,7 @@ import type { ManagedIdentityOptions } from "../../src/bootstrap";
 import type { ManagedIdentityOptions as BrowserOptions } from "../../src";
 
 const options: ManagedIdentityOptions = {
-  issuerUrl: "https://issuer.example/realms/test",
-  audience: "miso-controller",
-  certificatePath: "/protected/workload.pem",
-  privateKeyPath: "/protected/workload.key",
+  keyId: "https://example.vault.azure.net/keys/app-miso-signing",
 };
 const config: DataClientConfig = {
   baseUrl: "https://api.example",

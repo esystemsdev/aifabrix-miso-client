@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import https from "node:https";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -21,16 +22,26 @@ https.request = function (options, ...args) {
   }
   return originalRequest.call(this, options, ...args);
 };
+// The fixture must mount its synthetic key at the production contract's fixed path.
+const sourceKey = statSync(fixture.privateKeyPath);
+const mountedKey = statSync("/mnt/miso-key/signing-key.pem");
+assert.equal(mountedKey.dev, sourceKey.dev);
+assert.equal(mountedKey.ino, sourceKey.ino);
+setDefaultCACertificates([
+  ...getCACertificates("default"),
+  readFileSync(fixture.caPath, "utf8"),
+]);
+const issuer = new URL(fixture.issuerUrl);
+const realmMatch = /^(.*)\/realms\/([^/]+)$/.exec(issuer.pathname);
+assert.ok(realmMatch);
 const config = {
   controllerUrl: fixture.controllerUrl,
   clientId: fixture.clientId,
   managedIdentity: true,
-  managedIdentityOptions: {
-    issuerUrl: fixture.issuerUrl,
-    audience: fixture.audience,
-    certificatePath: fixture.certificatePath,
-    privateKeyPath: fixture.privateKeyPath,
-    caPath: fixture.caPath,
+  keycloak: {
+    authServerUrl: issuer.origin + realmMatch[1],
+    realm: decodeURIComponent(realmMatch[2]),
+    clientId: fixture.audience,
   },
 };
 
@@ -46,41 +57,17 @@ function assertRoles(result) {
   assert.ok(result.data.roles.includes("miso-controller-app-identity"));
 }
 
-async function assertPeerDenials(bearer) {
-  for (const wrong of [false, true]) {
-    const status = await new Promise((resolve, reject) => {
-      const request = https.get(
-        fixture.controllerUrl + "/api/v1/auth/roles",
-        {
-          ca: readFileSync(fixture.caPath),
-          ...(wrong && {
-            cert: readFileSync(fixture.otherCertificatePath),
-            key: readFileSync(fixture.otherPrivateKeyPath),
-          }),
-          agent: false,
-          headers: { Authorization: bearer },
-        },
-        (response) => {
-          response.resume();
-          response.once("end", () => resolve(response.statusCode));
-        },
-      );
-      request.once("error", reject);
-      request.setTimeout(8000, () =>
-        request.destroy(new Error("Peer check timed out")),
-      );
-    });
-    assert.equal(status, 401);
-  }
-}
-
 async function run() {
   const client = new MisoClient(config);
   try {
     assertRoles(await getRoles(client));
     const initial = observed.at(-1);
     assert.match(initial, /^Bearer /);
-    await assertPeerDenials(initial);
+    const claims = JSON.parse(
+      Buffer.from(initial.slice(7).split(".")[1], "base64url").toString(),
+    );
+    assert.equal(claims.iss, fixture.issuerUrl);
+    assert.equal(claims.azp, fixture.clientId);
     const runtime = await initSecrets(config);
     try {
       assert.equal(runtime.context.applicationId, fixture.applicationId);

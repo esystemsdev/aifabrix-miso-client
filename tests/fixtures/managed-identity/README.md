@@ -1,29 +1,24 @@
-# Managed identity contract
+# Managed identity contract fixtures
 
-`sdk-oauth-contract.json` is the shared Miso 359 wire contract, copied byte for
-byte from `packages/miso-controller/tests/fixtures/managed-identity/` in Miso.
-Python SDK 49 uses the same fixture. Unit tests substitute only loopback URLs,
-certificate fingerprints and signed token values. The managed live runner checks
-byte parity against the supplied Miso checkout and fails if the fixture or SDK
-adapter hook is missing.
+OAuth and receiver-policy JSON files mirror the Miso 359 working tree reviewed on 2026-12-07,
+HEAD `c0c3651366e100228db30d5e55ea78e4759e5cd7`. Those files were modified/untracked there,
+so this is a reviewed development contract, not a released Miso revision or Python parity claim.
+Tests replace only fixture token values, clocks and local issuer URLs.
 
-Run after the SDK's ordered quality gates:
+The tests cover ES256 private_key_jwt assertions, Bearer-only managed transport, unchanged legacy
+transport, configuration-only bootstrap, receiver policy isolation and expiry. A passing local
+issuer fixture is not live Keycloak qualification. The receiver handler's normal data envelope
+and the raw shared policy object are both accepted with strict field/receiver checks.
+
+The live runner uses the installed package's public API. Miso's disposable fixture starts its
+own Keycloak and PostgreSQL test containers. The Node adapter requires Linux Bubblewrap
+(`bwrap`) and binds the fixture-owned key read-only at `/mnt/miso-key/signing-key.pem` in a
+private mount namespace. The key stays in the fixture directory on the host. This runner does
+not connect to an existing controller deployment.
 
 ```bash
-pnpm run test:e2e:managed /absolute/path/to/aifabrix-miso-359
+pnpm run test:e2e:managed /absolute/path/to/qualified-miso-fixture
 ```
 
-This packs and installs the SDK in an isolated consumer, then invokes Miso's
-existing disposable Keycloak/PostgreSQL fixture. It generates test certificates,
-uses loopback ports and removes its containers and installed consumer on exit.
-The adapter checks bootstrap, roles, certificate denial, actual renewal and denial
-of the same cached bearer after committed grant revocation. Credentials remain
-inside the fixture and adapter processes; stdout contains status markers only.
-
-The current Miso hook passes Python's `-I` argument. `run-node-adapter.sh` adapts
-that invocation to Node without changing the shared fixture. The runner clears
-Node preload/module-path overrides and uses the installed package's public API.
-
-A reviewed, published Miso fixture revision must be pinned when wiring this command
-into Platform compatibility CI. Local validation uses the explicitly supplied
-checkout; it does not invent a published pin or silently skip a missing fixture.
+A reviewed published Miso fixture revision, live Keycloak qualification and matching Python
+fixtures are required for cross-repository release qualification. The browser PKCE fixture from the Miso 359 checkout is also copied here and exercised by the SDK browser tests.

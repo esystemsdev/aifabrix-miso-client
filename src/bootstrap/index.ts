@@ -86,3 +86,13 @@ async function localRuntime(): Promise<SecretsRuntime> {
     throw new BootstrapError("local-configuration");
   }
 }
+
+export { signAssertion } from "./managed-assertion-signer";
+export type { SignedClientAssertion } from "./managed-assertion-signer";
+export { ManagedReceiverVerifier } from "./receiver-verifier";
+export type {
+  ManagedReceiverPolicy,
+  ManagedReceiverOptions,
+} from "./receiver-policy";
+export { createManagedReceiverClient } from "./receiver-client";
+export type { ManagedReceiverTarget } from "./receiver-client";

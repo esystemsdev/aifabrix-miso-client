@@ -77,3 +77,11 @@ const dataClient = await autoInitializeDataClient({
 Use the same path as your backend route (`/api/client-token`). DataClient will call it for the token and when refresh is needed.
 
 See [dataclient.md](dataclient.md) for full DataClient options and [quick-start.md](quick-start.md) for minimal backend + frontend flow.
+
+## Managed identity migration
+
+This legacy browser helper remains available while consumers migrate. For a managed server,
+the helper mints only from the app's unchanged secret client after origin validation; it never
+returns the managed Bearer. The key client id's `-key` suffix selects its paired secret client
+only in this explicit helper. Ordinary server calls keep using the managed path. Miso removes
+legacy first after the platform gate; a later SDK release removes this helper. There is no rollback.

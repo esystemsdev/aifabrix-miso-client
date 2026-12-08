@@ -48,13 +48,8 @@ export class BootstrapError extends Error {
   }
 }
 
-/** Protected deployment settings for a Node workload already enrolled in Miso. */
+/** Server-only key reference. Docker always uses /mnt/miso-key/signing-key.pem. */
 export interface ManagedIdentityOptions {
-  /** Trusted HTTPS Keycloak realm issuer, including /realms/<realm>. */
-  issuerUrl: string;
-  /** Expected receiving API audience. Miso enforces it on incoming tokens. */
-  audience: string;
-  certificatePath: string;
-  privateKeyPath: string;
-  caPath?: string;
+  /** Full unversioned Azure Key Vault key id; defaults to MISO_CLIENT_KEY_ID. */
+  keyId?: string;
 }

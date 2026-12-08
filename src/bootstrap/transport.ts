@@ -225,7 +225,7 @@ export async function fetchSnapshot(
   );
 }
 
-/** Managed bootstrap uses the same certificate as the issuer grant. */
+/** Managed bootstrap uses the key-authenticated Bearer without a client certificate. */
 export async function fetchManagedSnapshot(
   credentials: { token: string; agent: Agent },
   url: string,

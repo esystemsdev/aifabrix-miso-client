@@ -62,10 +62,10 @@ export class AuthService {
 
   /**
    * Check if token matches configured API key for testing
-   * @private
    */
   private isApiKeyToken(token: string): boolean {
     const config = this.httpClient.config;
+    if (config.managedIdentity) return false;
     return config.apiKey !== undefined && token === config.apiKey;
   }
 

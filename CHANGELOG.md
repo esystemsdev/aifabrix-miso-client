@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.4.0] - 2026-12-08
+
+### Added
+
+- Add opt-in ES256 `private_key_jwt` workload sign-in using an application-owned Docker key
+  or Azure Key Vault signing through the application's managed identity.
+- Add receiver JWT and policy verification, Express permission middleware, and scoped
+  receiver clients.
+- Add the browser PKCE entry point for Miso-managed user sessions.
+- Add repository skills and sync commands for Cursor, Claude Code, and Codex.
+
+### Changed
+
+- Managed workloads now use Keycloak Bearer tokens without a client certificate. The v5.3.0
+  managed certificate, key-path, CA, issuer and audience options are replaced. Existing
+  managed callers must migrate to the provisioned signing key and Keycloak settings before
+  upgrading.
+- Grant signatures are checked before caching. The existing client ID/secret path and
+  browser helper remain supported during migration.
+
+
 ## [5.3.0] - 2026-12-03
 
 ### Added
