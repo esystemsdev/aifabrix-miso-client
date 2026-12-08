@@ -1,23 +1,32 @@
 # Changelog
 
-## Unreleased — plan 65.0
-
-- Add ES256 private_key_jwt workload sign-in using an owner-only Docker key or Azure Key Vault
-  managed identity signing. Replace the former certificate-based managed options.
-- Preserve the existing client ID/secret path and isolated browser helper during migration;
-  no managed denial falls back to legacy credentials.
-- Add server-only receiver JWT/policy verification, permission middleware and scoped outbound
-  receiver clients. Managed initialization checks credentials before startup succeeds.
-- Add opt-in browser PKCE login with Miso session cookies. Verify grant signatures before caching
-  and require a Bearer access token before receiver policy lookup. Live qualification remains open.
-
-
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [5.4.0] - 2026-12-08
+
+### Added
+
+- Add opt-in ES256 `private_key_jwt` workload sign-in using an application-owned Docker key
+  or Azure Key Vault signing through the application's managed identity.
+- Add receiver JWT and policy verification, Express permission middleware, and scoped
+  receiver clients.
+- Add the browser PKCE entry point for Miso-managed user sessions.
+- Add repository skills and sync commands for Cursor, Claude Code, and Codex.
+
+### Changed
+
+- Managed workloads now use Keycloak Bearer tokens without a client certificate. The v5.3.0
+  managed certificate, key-path, CA, issuer and audience options are replaced. Existing
+  managed callers must migrate to the provisioned signing key and Keycloak settings before
+  upgrading.
+- Grant signatures are checked before caching. The existing client ID/secret path and
+  browser helper remain supported during migration.
+
 
 ## [5.3.0] - 2026-12-03
 
