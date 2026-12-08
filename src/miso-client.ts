@@ -96,6 +96,7 @@ export class MisoClient {
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
+    await getManagedIdentity(this.config)?.credentials();
     try {
       await this.redis.connect();
       this.initialized = true;

@@ -1,6 +1,6 @@
 {
   "name": "@aifabrix/miso-client",
-  "version": "5.3.0",
+  "version": "5.4.0",
   "description": "AI Fabrix Client SDK - Authentication, authorization, logging, and Express.js utilities",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -15,6 +15,11 @@
       "import": "./dist/filter-store/index.js",
       "require": "./dist/filter-store/index.js"
     },
+    "./browser-pkce": {
+      "types": "./dist/utils/browser-pkce.d.ts",
+      "import": "./dist/utils/browser-pkce.js",
+      "require": "./dist/utils/browser-pkce.js"
+    },
     "./bootstrap": {
       "types": "./dist/bootstrap/index.d.ts",
       "browser": null,
@@ -26,6 +31,10 @@
     }
   },
   "scripts": {
+    "agent-skills:sync": "node scripts/pnpm/agent-skills-sync.mjs --codex-home",
+    "agent-skills:check": "node scripts/pnpm/agent-skills-sync.mjs --check",
+    "agent-skills:sync:codex": "node scripts/pnpm/agent-skills-sync.mjs --codex-home",
+    "agent-skills:test": "node --test scripts/pnpm/agent-skills-sync.test.mjs",
     "silent": "node scripts/run-silent.mjs",
     "check:platform-baseline": "node scripts/platform-baseline-check.mjs --profile miso-client",
     "prebuild": "pnpm run check:platform-baseline",
@@ -89,6 +98,8 @@
     }
   },
   "dependencies": {
+    "@azure/identity": "4.14.1",
+    "@azure/keyvault-keys": "4.10.2",
     "@types/jsonwebtoken": "^9.0.10",
     "axios": "^1.20.0",
     "dotenv": "^17.4.2",

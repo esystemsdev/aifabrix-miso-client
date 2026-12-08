@@ -1,24 +1,25 @@
 import axios, { AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
-import { decodeJwt } from "jose";
 import type { Agent } from "node:https";
 import type { MisoClientConfig } from "../types/config.types";
-import type { ManagedIdentityOptions } from "../bootstrap/types";
 import { resolveControllerUrl } from "./controller-url-resolver";
-import { MisoClientError } from "./errors";
 import { RequestTarget } from "./request-target";
-import type { TokenState } from "./client-token-manager";
+import {
+  managedSettings,
+  managedUrl,
+  managedFailure as failure,
+} from "./managed-settings";
+import {
+  acquireManagedToken,
+  type ManagedSignInSettings,
+} from "./managed-keycloak-signin";
 
-type Transport = { agent: Agent; fingerprint: string; materialHash: string };
 type Credential = { token: string; agent: Agent };
 type ManagedRequest = InternalAxiosRequestConfig & {
   misoAnonymousRequest?: boolean;
   misoManagedRequest?: boolean;
   misoManagedRetried?: boolean;
 };
-
 const sessions = new WeakMap<MisoClientConfig, ManagedIdentitySession>();
-const TIMEOUT = 10000;
-const MAX_TOKEN_LENGTH = 65536;
 const SESSION_PATHS = new Set([
   "/api/v1/auth/login",
   "/api/v1/auth/callback",
@@ -33,241 +34,38 @@ const LEGACY_TOKEN_PATHS = new Set([
   "/api/v1/auth/validate-client-token",
 ]);
 
-function failure(message: string, status = 400): MisoClientError {
-  return new MisoClientError(
-    message,
-    undefined,
-    undefined,
-    status,
-    "client-credentials",
-  );
-}
-
-function trustedUrl(value: string): URL {
-  try {
-    const url = new URL(value);
-    if (
-      url.protocol === "https:" &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash
-    )
-      return url;
-  } catch {
-    /* Configuration values are not diagnostics. */
-  }
-  throw failure("Invalid managed identity endpoint");
-}
-
-/** Storage is reloadable. A new certificate or trust context cannot reuse the old bearer. */
+/** Per-config managed session; no certificate, shared legacy cache or secret fallback. */
 class ManagedIdentitySession {
   readonly receiver: URL;
-  readonly #options: ManagedIdentityOptions;
-  readonly #tokenUrl: string;
-  readonly #scope: string;
+  readonly settings: ManagedSignInSettings;
   readonly #clientId: string;
-  readonly #issuer: string;
-  readonly #builtin: typeof process.getBuiltinModule;
-  #transport?: Transport;
-  #cached: TokenState & { scope?: string } = { token: null, expiresAt: null };
+  #cached?: Awaited<ReturnType<typeof acquireManagedToken>>;
   #pending?: Promise<Credential>;
   #generation = 0;
-  #publicTransport?: { agent: Agent; caHash: string };
+  #agent?: Agent;
 
   constructor(config: MisoClientConfig) {
-    if (
-      typeof window !== "undefined" ||
-      typeof process === "undefined" ||
-      typeof process.getBuiltinModule !== "function"
-    )
-      throw failure("Managed identity requires a Node.js server runtime");
-    const options = config.managedIdentityOptions;
-    if (
-      !config.clientId?.trim() ||
-      !options?.audience?.trim() ||
-      !options.certificatePath ||
-      !options.privateKeyPath
-    )
-      throw failure("Missing managed identity configuration");
-    this.#builtin = process.getBuiltinModule.bind(process);
-    this.#options = { ...options };
+    this.settings = managedSettings(config);
     this.#clientId = config.clientId;
-    const issuer = trustedUrl(options.issuerUrl);
-    try {
-      this.receiver = trustedUrl(resolveControllerUrl(config));
-    } catch {
-      throw failure("Invalid managed identity receiver");
-    }
-    this.#issuer = issuer.href.replace(/\/+$/, "");
-    this.#tokenUrl = this.#issuer + "/protocol/openid-connect/token";
-    this.#scope = JSON.stringify([
-      this.#issuer,
-      this.#clientId,
-      options.audience,
-      "tls_client_auth",
-    ]);
+    this.receiver = managedUrl(resolveControllerUrl(config));
   }
 
-  private async refreshTransport(): Promise<Transport> {
-    try {
-      const { readFile } = this.#builtin("node:fs/promises");
-      const { X509Certificate, createHash, createPrivateKey } =
-        this.#builtin("node:crypto");
-      const { Agent } = this.#builtin("node:https");
-      const { certificatePath, privateKeyPath, caPath } = this.#options;
-      const [cert, key, ca] = await Promise.all([
-        readFile(certificatePath),
-        readFile(privateKeyPath),
-        caPath ? readFile(caPath) : undefined,
-      ]);
-      const x509 = new X509Certificate(cert);
-      const fingerprint = createHash("sha256")
-        .update(x509.raw)
-        .digest("base64url");
-      const materialHash = createHash("sha256")
-        .update(cert)
-        .update(key)
-        .update(ca ?? "")
-        .digest("hex");
-      if (this.#transport?.materialHash === materialHash)
-        return this.#transport;
-      if (!x509.checkPrivateKey(createPrivateKey(key))) throw new Error();
-      this.closeTransport();
-      this.#transport = {
-        agent: new Agent({ cert, key, ca, rejectUnauthorized: true }),
-        fingerprint,
-        materialHash,
-      };
-      return this.#transport;
-    } catch {
-      this.closeTransport();
-      throw failure("Managed identity TLS credentials unavailable");
-    }
-  }
-
-  /** Trust the receiver without reading or presenting workload credentials. */
   async publicAgent(): Promise<Agent> {
-    try {
-      const { readFile } = this.#builtin("node:fs/promises");
-      const { createHash } = this.#builtin("node:crypto");
-      const { Agent } = this.#builtin("node:https");
-      const ca = this.#options.caPath
-        ? await readFile(this.#options.caPath)
-        : undefined;
-      const caHash = createHash("sha256")
-        .update(ca ?? "")
-        .digest("hex");
-      if (this.#publicTransport?.caHash !== caHash) {
-        this.#publicTransport?.agent.destroy();
-        this.#publicTransport = {
-          agent: new Agent({ ca, rejectUnauthorized: true }),
-          caHash,
-        };
-      }
-      return this.#publicTransport.agent;
-    } catch {
-      throw failure("Managed identity receiver trust unavailable");
-    }
+    this.#agent ??= new (process.getBuiltinModule("node:https").Agent)({
+      rejectUnauthorized: true,
+    });
+    return this.#agent;
   }
 
   private async resolve(): Promise<Credential> {
     const generation = this.#generation;
-    const transport = await this.refreshTransport();
-    if (generation !== this.#generation) {
-      this.closeTransport();
-      throw failure("Managed identity token unavailable", 503);
+    if (!this.#cached || this.#cached.renewAt <= Date.now()) {
+      const next = await acquireManagedToken(this.#clientId, this.settings);
+      if (generation !== this.#generation)
+        throw failure("managed_identity_session_changed", 503);
+      this.#cached = next;
     }
-    const scope = `${this.#scope}:${transport.fingerprint}`;
-    if (
-      this.#cached.scope !== scope ||
-      !this.#cached.token ||
-      !this.#cached.expiresAt ||
-      this.#cached.expiresAt.getTime() <= Date.now()
-    ) {
-      this.#cached = await this.acquire(transport, scope, generation);
-    }
-    if (!this.#cached.token)
-      throw failure("Managed identity token unavailable", 503);
-    return { token: this.#cached.token, agent: transport.agent };
-  }
-
-  private async acquire(
-    transport: Transport,
-    scope: string,
-    generation: number,
-  ): Promise<TokenState & { scope: string }> {
-    const body = new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: this.#clientId,
-    });
-    const started = Date.now();
-    try {
-      const { data } = await axios
-        .create()
-        .post(this.#tokenUrl, body.toString(), {
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          adapter: "http",
-          httpsAgent: transport.agent,
-          maxRedirects: 0,
-          proxy: false,
-          timeout: TIMEOUT,
-          signal: AbortSignal.timeout(TIMEOUT),
-          maxContentLength: 262144,
-        });
-      if (generation !== this.#generation || this.#transport !== transport)
-        throw new Error();
-      const { token, expiry } = this.validateGrant(
-        data,
-        transport.fingerprint,
-        started,
-      );
-      const margin = Math.min(30000, (expiry - started) / 10);
-      return { token, scope, expiresAt: new Date(expiry - margin) };
-    } catch {
-      throw failure("Managed identity token acquisition failed", 502);
-    }
-  }
-
-  private validateGrant(data: unknown, fingerprint: string, started: number) {
-    const {
-      access_token: token,
-      token_type: kind,
-      expires_in: seconds,
-    } = (data ?? {}) as Record<string, unknown>;
-    if (
-      typeof token !== "string" ||
-      token.length > MAX_TOKEN_LENGTH ||
-      typeof kind !== "string" ||
-      kind.toLowerCase() !== "bearer" ||
-      typeof seconds !== "number" ||
-      !Number.isSafeInteger(seconds) ||
-      seconds <= 0 ||
-      seconds > 2147483
-    )
-      throw new Error();
-    const expiry = Math.min(
-      this.boundExpiry(token, fingerprint),
-      started + seconds * 1000,
-    );
-    if (expiry <= Date.now()) throw new Error();
-    return { token, expiry };
-  }
-
-  private boundExpiry(token: string, fingerprint: string): number {
-    const { iss, azp, aud, cnf, exp } = decodeJwt(token);
-    const audiences = Array.isArray(aud) ? aud : [aud];
-    const binding = (cnf as Record<string, unknown> | undefined)?.["x5t#S256"];
-    if (
-      iss !== this.#issuer ||
-      azp !== this.#clientId ||
-      !audiences.includes(this.#options.audience) ||
-      binding !== fingerprint ||
-      typeof exp !== "number" ||
-      !Number.isSafeInteger(exp)
-    )
-      throw new Error();
-    return exp * 1000;
+    return { token: this.#cached.token, agent: await this.publicAgent() };
   }
 
   credentials(): Promise<Credential> {
@@ -278,21 +76,20 @@ class ManagedIdentitySession {
   }
 
   clear(token: unknown): void {
-    if (typeof token === "string" && token === `Bearer ${this.#cached.token}`)
-      this.#cached = { token: null, expiresAt: null };
-  }
-
-  private closeTransport(): void {
-    this.#cached = { token: null, expiresAt: null };
-    this.#transport?.agent.destroy();
-    this.#transport = undefined;
+    if (
+      typeof token === "string" &&
+      token === `Bearer ${this.#cached?.token}`
+    ) {
+      this.#cached = undefined;
+      this.#generation++;
+    }
   }
 
   close(): void {
     this.#generation++;
-    this.#publicTransport?.agent.destroy();
-    this.#publicTransport = undefined;
-    this.closeTransport();
+    this.#cached = undefined;
+    this.#agent?.destroy();
+    this.#agent = undefined;
   }
 }
 
@@ -359,6 +156,12 @@ export async function prepareManagedRequest(
       "Legacy token endpoints are unavailable in managed identity mode",
     );
   const headers = AxiosHeaders.from(config.headers);
+  if (
+    ["x-client-token", "x-client-id", "x-client-secret"].some((name) =>
+      headers.has(name),
+    )
+  )
+    throw failure("managed_identity_conflicting_credentials");
   RequestTarget.stripSdkCredentials(headers);
   headers.delete("Host");
   config.headers = headers;

@@ -48,12 +48,13 @@ export async function controllerFixture() {
           },
         });
       }
-      if (req.url === "/api/v1/auth/bootstrap")
+      if (req.url === "/api/v1/auth/bootstrap") {
+        const issuedAt = Date.now();
         return send(200, {
           success: true,
           data: {
             protocolVersion: 1,
-            issuedAt: new Date().toISOString(),
+            issuedAt: new Date(issuedAt).toISOString(),
             context: {
               installationId: "installation",
               applicationId: "application",
@@ -61,12 +62,13 @@ export async function controllerFixture() {
             },
             clientId: credentials.id,
             clientToken: req.headers["x-client-token"],
-            clientTokenExpiresAt: new Date(Date.now() + 300000).toISOString(),
+            clientTokenExpiresAt: new Date(issuedAt + 300000).toISOString(),
             configuration: { ENCRYPTION_KEY: credentials.key },
-            refreshAfter: new Date(Date.now() + 120000).toISOString(),
-            expiresAt: new Date(Date.now() + 900000).toISOString(),
+            refreshAfter: new Date(issuedAt + 120000).toISOString(),
+            expiresAt: new Date(issuedAt + 900000).toISOString(),
           },
         });
+      }
       if (req.url.includes("/logs")) return send(200, { success: true });
       if (handler && (await handler(request, send, req))) return;
       if (!req.headers["x-client-token"])

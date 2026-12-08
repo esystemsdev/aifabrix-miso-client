@@ -101,6 +101,7 @@ export {
   getErrorTitle,
   sendErrorResponse,
   createClientTokenEndpoint,
+  requireManagedIdentity,
   hasConfig,
   loggerContextMiddleware,
 } from "./express";
@@ -205,3 +206,9 @@ export type {
   CookieSessionCallbacksOptions,
   EnsureBrowserAccessTokenOptions,
 } from "./utils/browser-session";
+
+export {
+  beginBrowserPkceLogin,
+  finishBrowserPkceLogin,
+} from "./utils/browser-pkce";
+export type { BrowserPkceOptions } from "./utils/browser-pkce";

@@ -22,6 +22,20 @@ Technologies:
 - Jest for testing
 - Express.js (optional peer dependency)
 
+## Route by task
+
+| Task | Read |
+| --- | --- |
+| Review a plan before implementation | `$miso-client-validate-plan` |
+| Verify implementation against its plan | `$miso-client-validate-implementation` |
+| Diagnose SDK typecheck, lint or Jest failures | `$miso-client-validate-tests` |
+| Review SDK code quality or architecture | `$miso-client-validate-code` |
+| Qualify managed authentication with Miso | `$miso-client-managed-e2e` |
+| Prepare release metadata | `$miso-client-repair-release` |
+| Push a release branch for review | `$miso-client-push-release-branch` |
+| Verify npm publication | `$miso-client-verify-release` |
+| Maintain skills and agent adapters | `AGENTS.md` |
+
 ## Architecture Patterns
 
 ### Service Layer
@@ -51,8 +65,8 @@ Technologies:
 ### HTTP Client Pattern
 
 - `HttpClient` selects application credentials through Axios interceptors.
-- Legacy mode uses `x-client-token`. Managed mode uses a Keycloak bearer bound
-  to the workload certificate and presents that certificate on the Miso request.
+- Legacy mode uses `x-client-token`. Explicit managed mode signs an ES256 private_key_jwt
+  assertion with the app's own key and sends the Keycloak Bearer without a client certificate.
 - User tokens are sent as `Authorization: Bearer <token>`
 - Always use `authenticatedRequest()` for user-authenticated requests
 - Use `request()` for default application authentication and an empty auth
@@ -102,7 +116,7 @@ Technologies:
   - If using `clientTokenUri` with client credentials, it must point to a token issuer that accepts client id/secret (e.g. app backend or dedicated token service), not necessarily the controller. If the controller’s token endpoint does not accept client credentials, use `clientToken` or `onClientTokenRefresh` only.
 - **User Token**: Provided by application, sent as `Authorization: Bearer <token>`
 - Never expose `clientId` or `clientSecret` to the client application - only the client token
-- **Managed identity**: A Node.js service uses `managedIdentity: true`, the trusted realm issuer and audience, and a deployment-provisioned X.509 certificate and private key. The SDK keeps the bearer cache in memory and scopes it to the certificate. Keycloak issues the token and Miso verifies the certificate binding and authorizes requests.
+- **Managed identity**: A Node.js service uses `managedIdentity: true`, existing Keycloak configuration and its own ES256 key. Docker reads `/mnt/miso-key/signing-key.pem`; Azure uses the app's managed identity to sign through the unversioned `MISO_CLIENT_KEY_ID`. No managed secret or certificate fallback. Keycloak issues tokens; Miso owns binding and RBAC. Both legacy and managed paths remain supported until Miso removes legacy first and a later SDK release removes compatibility.
 - Keep workload credentials and tokens out of browser configuration, responses, and logs.
 
 ### API Endpoints
@@ -123,7 +137,7 @@ All controller endpoints use `/api` prefix:
 
 ### JWT Token Handling
 
-- Always use `jsonwebtoken.decode()` (not verify - we don't have the secret)
+- Use `jsonwebtoken.decode()` only for non-authoritative context. Managed receiver authentication uses JOSE signature verification with configured issuer JWKS and Miso policy.
 - Extract userId from multiple possible fields: `sub`, `userId`, `user_id`, `id`
 - Handle null/undefined decoded tokens gracefully
 - JWT context extraction pattern:
@@ -697,8 +711,8 @@ export class AuthApi {
 
 ## Security Guidelines
 
-- **Client-token only on controller**: Never send `x-client-id` or `x-client-secret` to miso-controller for normal API calls. Only `x-client-token` is accepted by the controller. Obtain the client token via config (`clientToken`/`clientTokenExpiresAt`), callback (`onClientTokenRefresh`), or the initial `/api/v1/auth/token` credential grant. The grant is the only bootstrap request that sends client ID/secret; snapshot and normal API requests use `x-client-token`.
-- Reserve legacy client ID and secret headers for the legacy credential grant. Managed startup uses the configured Keycloak mTLS grant and sends the certificate-bound bearer to Miso on bootstrap and workload requests.
+- **Credential confinement**: Legacy credentials go only to their configured grant. Managed assertions go only to trusted Keycloak, and managed Bearers only to configured controller/receiver targets. User and anonymous requests never gain managed authority after failure.
+- Reserve legacy client ID and secret headers for the legacy credential grant. Managed startup uses private_key_jwt at Keycloak and sends the resulting Bearer to Miso without a client certificate.
 - Never log `clientId` or `clientSecret`
 - Never expose client credentials to client-side code
 - Mask sensitive data in logs (use DataMasker)
@@ -780,7 +794,7 @@ export class AuthApi {
 - ❌ Never expose `clientId` or `clientSecret` in client code
 - ❌ Never throw uncaught errors from service methods
 - ❌ Never use `X-Client-Token` (use lowercase `x-client-token`)
-- ❌ Don't verify JWT tokens (only decode - no secret available)
+- ❌ Never treat decoded JWT claims as authentication. Managed receivers must verify signature, issuer, audience and expiry with trusted JWKS, then obtain Miso policy.
 - ❌ Don't use snake_case in public API outputs
 - ❌ Don't skip Redis connection checks
 - ❌ Don't skip error handling in async operations

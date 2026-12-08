@@ -3,7 +3,7 @@
 The Node-only `initSecrets()` helper initializes a Miso client and secret accessor.
 Remote startup authenticates the application and fetches its configuration from
 Miso. The startup helper supports legacy Miso credentials and Keycloak managed
-identity. The SDK is independent of cloud providers.
+identity. Key-based Azure signing uses the Azure SDK with the application managed identity.
 
 ```typescript
 import { initSecrets } from "@aifabrix/miso-client/bootstrap";
@@ -63,7 +63,7 @@ and 429/502/503/504 responses are retried; Retry-After above ten seconds fails s
 
 Pass the server's [managed identity configuration](authentication.md#server-managed-identity)
 to `initSecrets(config)`. The SDK obtains the workload bearer from Keycloak and
-uses the bearer and its bound certificate for `POST /api/v1/auth/bootstrap`.
+uses only that Bearer for `POST /api/v1/auth/bootstrap`; no client certificate is sent.
 The managed snapshot supplies configuration and the installation, application
 and environment context. The same runtime client serves normal Miso calls.
 Configuration refresh follows the snapshot lease and Keycloak token renewal
@@ -79,8 +79,8 @@ try {
 }
 ```
 
-Qualification through deployed ingress also needs to verify that both the
-Keycloak and Miso routes receive the client's certificate. The SDK integration
+Qualification proves ES256 assertion sign-in at Keycloak and Bearer acceptance at Miso,
+including rotation and refusal without legacy fallback. The SDK integration
 test adapter uses the shared Miso 359 fixture. The CI job needs a published,
 reviewed fixture revision before activation.
 
@@ -152,5 +152,6 @@ Deployments migrating from an earlier bootstrap provider must update their mode 
 credential settings together with the SDK and call `initSecrets()` without provider
 options. Verify the controller implements both endpoints and the snapshot schema,
 then test startup, rotation, outage and denied access in the owning application.
-Roll back using a compatible SDK/configuration pair. Publishing the SDK alone does
+Keep both paths until Miso retires legacy; remove SDK compatibility only afterward.
+On failure, stop progression and repair forward without restoring removed paths. Publishing the SDK alone does
 not migrate application startup or connection-rebuild hooks.

@@ -23,4 +23,4 @@ export MISO_MANAGED_SDK_PYTHON="$sdk_root/tests/e2e/run-node-adapter.sh"
 export MISO_MANAGED_SDK_ADAPTER="$consumer/managed-workload.mjs"
 cd "$miso_root"
 pnpm run test-live-managed-identity
-printf 'PASS: packed TypeScript SDK bootstrap, renewal, certificate denial and same-bearer revocation.\n'
+printf 'PASS: packed TypeScript SDK bootstrap, renewal, signed assertion and same-bearer revocation.\n'

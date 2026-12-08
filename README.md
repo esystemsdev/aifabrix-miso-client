@@ -1,5 +1,9 @@
 # AI Fabrix Miso Client SDK
 
+Managed identity migration: the SDK now supports ES256 `private_key_jwt` alongside the existing
+client ID/secret path. Select `managedIdentity: true` explicitly; Miso removes legacy support
+before a later SDK cleanup. See [authentication](docs/authentication.md#server-managed-identity).
+
 [![npm version](https://img.shields.io/npm/v/%40aifabrix%2Fmiso-client.svg)](https://www.npmjs.com/package/%40aifabrix%2Fmiso-client)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 

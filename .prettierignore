@@ -13,6 +13,7 @@ coverage
 server/public/assets/**
 
 # Generated artifacts
+.claude/skills/**/SKILL.md
 *.generated.*
 **/*.generated.*
 *.d.ts

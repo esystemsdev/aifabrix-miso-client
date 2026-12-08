@@ -4,6 +4,7 @@
  */
 
 import { Request } from "express";
+import { mintLegacyBrowserToken } from "./legacy-browser-token";
 import { MisoClient } from "../miso-client";
 import { validateOrigin } from "./origin-validator";
 import { DataMasker } from "./data-masker";
@@ -125,7 +126,10 @@ export async function getEnvironmentToken(
 
   try {
     resolveControllerUrl(config);
-    const token = await misoClient.getEnvironmentToken();
+    const token =
+      config.managedIdentity === true
+        ? await mintLegacyBrowserToken(config)
+        : await misoClient.getEnvironmentToken();
     await logTokenSuccess(misoClient, req, config);
     return token;
   } catch (error) {

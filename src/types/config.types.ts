@@ -76,9 +76,11 @@ export interface MisoClientConfig {
   // (e.g. `"/miso"`) when same-origin; server-side must be a full URL.
   controllerUrl?: string; // Optional: Fallback URL for both environments
   clientSecret?: string; // Optional if using clientToken pattern
-  /** Opt in to certificate-bound Keycloak authentication for this Node workload. */
+  /** Opt in to private_key_jwt Keycloak authentication; legacy remains the default. */
   managedIdentity?: boolean;
   managedIdentityOptions?: ManagedIdentityOptions;
+  /** This receiver's application key; never inferred from an incoming token. */
+  applicationKey?: string;
 
   // Optional: Public URL for browser/Vite environments (accessible from
   // internet). Full URL, may include a virtual-directory path. In the **browser**
