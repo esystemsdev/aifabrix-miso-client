@@ -14,6 +14,7 @@ import { ApiClient } from "./api";
 import { DataMasker } from "./utils/data-masker";
 import { registerLoggerService } from "./services/logger/unified-logger.factory";
 import { AuthStrategyHandler } from "./utils/auth-strategy";
+import { getManagedIdentity } from "./utils/managed-identity";
 import { MisoClientConfig, UserInfo, AuthStrategy } from "./types/config.types";
 import {
   validateOrigin as validateOriginUtil,
@@ -95,6 +96,7 @@ export class MisoClient {
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
+    await getManagedIdentity(this.config)?.credentials();
     try {
       await this.redis.connect();
       this.initialized = true;
@@ -104,6 +106,7 @@ export class MisoClient {
   }
 
   async disconnect(): Promise<void> {
+    getManagedIdentity(this.config)?.close();
     await this.redis.disconnect();
     this.initialized = false;
   }

@@ -7,6 +7,7 @@
 
 import { Request, Response, RequestHandler } from "express";
 import { MisoClient } from "../miso-client";
+import { legacyBrowserClientId } from "../utils/legacy-browser-token";
 import { getEnvironmentToken } from "../utils/environment-token";
 import { resolveControllerUrl } from "../utils/controller-url-resolver";
 import { asyncHandler } from "./async-handler";
@@ -259,7 +260,7 @@ function buildConfigResponse(
     baseUrl: `${req.protocol}://${req.get("host") || "localhost"}`,
     controllerUrl,
     controllerPublicUrl: config.controllerPublicUrl,
-    clientId: config.clientId,
+    clientId: legacyBrowserClientId(config),
     clientTokenUri,
   };
 }

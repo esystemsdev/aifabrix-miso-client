@@ -142,6 +142,13 @@ export function warnIfClientSecretInBrowser(config: DataClientConfig): void {
 export function createDefaultConfig(
   config: DataClientConfig,
 ): DataClientConfig {
+  if (
+    config.misoConfig &&
+    ("managedIdentityOptions" in config.misoConfig ||
+      ("managedIdentity" in config.misoConfig &&
+        config.misoConfig.managedIdentity !== false))
+  )
+    throw new Error("Managed identity configuration is server-only");
   const { basePath, baseUrl, ...rest } = config;
   const mergedBaseUrl = normalizeRootUrl(
     mergeRootUrlWithBasePath(baseUrl, basePath),

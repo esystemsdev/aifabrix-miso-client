@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Settings,
   Radio,
@@ -9,6 +9,10 @@ import {
   LogIn,
   LogOut,
   User,
+  ArrowRight,
+  CheckCircle2,
+  Server,
+  LockKeyhole,
 } from 'lucide-react';
 import { ConfigurationPage } from './components/demo/ConfigurationPage';
 import { ApiTestingPage } from './components/demo/ApiTestingPage';
@@ -21,43 +25,187 @@ import { toast } from 'sonner';
 import Favicon from './imports/Favicon1';
 import { useDataClient } from './hooks/useDataClient';
 import { Button } from './components/ui/button';
+import { ManagedDemo, useManagedSession, type ManagedDemoConfig } from './ManagedDemo';
+import { Card, CardContent, CardHeader } from './components/ui/card';
+import { ManagedAuthorizationPage } from './components/demo/ManagedAuthorizationPage';
+import './demo-workspace.css';
 
-declare global {
-  interface Window {
-    DataClientLoaded: boolean;
-    DataClientError: string | null;
-    DataClient?: unknown;
+const protectedSections = new Map([
+  ['api-testing', 'API Testing'],
+  ['caching', 'Caching & Storage'],
+  ['monitoring', 'Monitoring & Logs'],
+  ['authorization', 'Authorization'],
+]);
+
+const sectionStorageKey = 'miso-test:section';
+
+export default function App({ managed }: { managed?: ManagedDemoConfig } = {}) {
+  const [activeSection, setActiveSection] = useState(() => {
+    try {
+      const previous = sessionStorage.getItem(sectionStorageKey);
+      if (previous && protectedSections.has(previous)) return previous;
+    } catch {
+      // Navigation still works when browser storage is disabled.
+    }
+    return 'configuration';
+  });
+  const session = useManagedSession(managed);
+  const signedIn = Boolean(session.user);
+  const { dataClient } = useDataClient();
+  useEffect(() => {
+    if (managed && !signedIn) dataClient?.clearCache();
+  }, [managed, signedIn, dataClient]);
+
+  function navigate(section: string) {
+    setActiveSection(section);
+    try {
+      sessionStorage.setItem(sectionStorageKey, section);
+    } catch {
+      // Navigation still works when browser storage is disabled.
+    }
   }
-}
-
-export default function App() {
-  const [activeSection, setActiveSection] = useState('configuration');
 
   const renderContent = () => {
+    const sectionTitle = protectedSections.get(activeSection);
+    if (managed && !signedIn && sectionTitle) {
+      return (
+        <section className="demo-workspace">
+          <header className="demo-page-heading">
+            <h1>{sectionTitle}</h1>
+          </header>
+          <Card className="demo-signin-card">
+            <CardContent className="demo-signin-body">
+              <span className="demo-signin-icon">
+                <LockKeyhole aria-hidden="true" />
+              </span>
+              <div>
+                <h2>Sign in to continue</h2>
+                <p>Use your Miso account to run tests in this section.</p>
+              </div>
+              <Button onClick={() => void session.changeSession()} disabled={session.pending}>
+                <LogIn aria-hidden="true" />
+                {session.pending ? 'Please wait…' : 'Sign in with Miso'}
+              </Button>
+              {session.error && <p className="text-sm text-destructive">{session.error}</p>}
+            </CardContent>
+          </Card>
+        </section>
+      );
+    }
     switch (activeSection) {
       case 'configuration':
-        return <ConfigurationPage />;
+        return managed ? (
+          <ManagedConfiguration config={managed} signedIn={signedIn} onNavigate={navigate} />
+        ) : (
+          <ConfigurationPage />
+        );
       case 'api-testing':
-        return <ApiTestingPage />;
+        return <ApiTestingPage managed={Boolean(managed)} />;
       case 'caching':
         return <CachingPage />;
       case 'monitoring':
         return <MonitoringPage />;
       case 'authorization':
-        return <AuthorizationPage />;
+        return managed ? <ManagedAuthorizationPage /> : <AuthorizationPage />;
       case 'code-examples':
-        return <CodeExamplesPage />;
+        return <CodeExamplesPage managed={managed} />;
       default:
-        return <ConfigurationPage />;
+        return managed ? (
+          <ManagedConfiguration config={managed} signedIn={signedIn} onNavigate={navigate} />
+        ) : (
+          <ConfigurationPage />
+        );
     }
   };
 
   return (
     <div className="flex h-screen bg-background">
-      <DemoSidebar activeSection={activeSection} onSectionChange={setActiveSection} />
+      <DemoSidebar
+        activeSection={activeSection}
+        onSectionChange={navigate}
+        session={managed ? session : undefined}
+      />
       <main className="flex-1 overflow-auto">{renderContent()}</main>
       <Toaster position="top-right" />
     </div>
+  );
+}
+
+function ManagedConfiguration({
+  config,
+  signedIn,
+  onNavigate,
+}: {
+  config: ManagedDemoConfig;
+  signedIn: boolean;
+  onNavigate: (section: string) => void;
+}) {
+  return (
+    <section className="demo-workspace">
+      <header className="demo-page-heading">
+        <div>
+          <h1>Configuration</h1>
+          <p>Connection and session details for Miso Test.</p>
+        </div>
+      </header>
+      <div className="demo-card-grid">
+        <Card>
+          <CardHeader>
+            <h2 className="demo-card-title">
+              <Server aria-hidden="true" /> Endpoints
+            </h2>
+          </CardHeader>
+          <CardContent>
+            <dl className="demo-details">
+              <div>
+                <dt>Demo URL</dt>
+                <dd>
+                  <code>{config.redirectUri}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Miso Controller</dt>
+                <dd>
+                  <code>{config.controllerUrl}</code>
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <h2 className="demo-card-title">
+              <Shield aria-hidden="true" /> Authentication
+            </h2>
+          </CardHeader>
+          <CardContent>
+            <dl className="demo-details">
+              <div>
+                <dt>Application identity</dt>
+                <dd className="demo-status">
+                  {config.workloadReady && <CheckCircle2 aria-hidden="true" />}
+                  {config.workloadReady
+                    ? 'Managed identity verified'
+                    : 'Managed identity unavailable'}
+                </dd>
+              </div>
+              <div>
+                <dt>Browser session</dt>
+                <dd>{signedIn ? 'Signed in with Miso' : 'Signed out'}</dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      </div>
+      <div className="demo-quick-actions">
+        <Button variant="outline" onClick={() => onNavigate('api-testing')}>
+          <Radio /> Open API Testing <ArrowRight />
+        </Button>
+        <Button variant="outline" onClick={() => onNavigate('authorization')}>
+          <Shield /> Open Authorization <ArrowRight />
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -215,9 +363,11 @@ function AuthSection() {
 function DemoSidebar({
   activeSection,
   onSectionChange,
+  session,
 }: {
   activeSection: string;
   onSectionChange: (section: string) => void;
+  session?: ReturnType<typeof useManagedSession>;
 }) {
   const navigationItems = [
     { id: 'configuration', label: 'Configuration', icon: Settings },
@@ -229,7 +379,7 @@ function DemoSidebar({
   ];
 
   return (
-    <div className="w-64 bg-sidebar border-r border-sidebar-border flex flex-col">
+    <div className="w-64 shrink-0 overflow-auto bg-sidebar border-r border-sidebar-border flex flex-col">
       {/* Header */}
       <div className="p-6 border-b border-sidebar-border">
         <div className="flex items-center gap-3">
@@ -272,22 +422,7 @@ function DemoSidebar({
         </ul>
       </nav>
 
-      {/* Auth Section */}
-      <AuthSection />
-
-      {/* Footer */}
-      <div className="p-4 border-t border-sidebar-border">
-        <div className="text-xs text-muted-foreground space-y-1">
-          <div className="flex justify-between">
-            <span>Version</span>
-            <span className="font-medium">1.0.0</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Environment</span>
-            <span className="font-medium text-green-600">Development</span>
-          </div>
-        </div>
-      </div>
+      {session ? <ManagedDemo session={session} /> : <AuthSection />}
     </div>
   );
 }

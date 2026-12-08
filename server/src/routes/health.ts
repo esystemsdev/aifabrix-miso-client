@@ -3,14 +3,14 @@
  * Provides health check endpoint for monitoring
  */
 
-import { Request, Response } from 'express';
+import { Request, Response, type RequestHandler } from 'express';
 import { MisoClient, asyncHandler } from '@aifabrix/miso-client';
 
 /**
  * Health check endpoint
  * Returns server status and uptime
  */
-export function healthHandler(misoClient: MisoClient | null) {
+export function healthHandler(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (misoClient) {
       await misoClient.log.forRequest(req).info('Health check called');

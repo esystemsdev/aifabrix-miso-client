@@ -93,7 +93,7 @@ app.get('/api/users', async (req, res) => {
   }
   
   // Validate user token with MISO Controller
-  const isValid = await misoClient.auth.validateToken(userToken);
+  const isValid = await misoClient.validateToken(userToken);
   if (!isValid) {
     return res.status(401).json({ error: 'Unauthorized - invalid token' });
   }
@@ -123,7 +123,7 @@ console.log('Users:', users);
 
 // 3. For user-authenticated requests:
 // User must login first (via MISO Controller)
-// User token is stored in localStorage by DataClient
+// DataClient keeps the user token in browser runtime state
 // DataClient automatically includes user token in Authorization header`,
     howItWorks: `// HOW IT WORKS:
 //
@@ -138,7 +138,7 @@ console.log('Users:', users);
 //    - Browser calls autoInitializeDataClient()
 //    - DataClient calls POST /api/v1/auth/client-token
 //    - Receives environment token (client token) + configuration
-//    - Stores environment token in localStorage (with expiration)
+//    - Keeps the environment token in browser runtime state
 //    - Initializes DataClient with received config
 //
 // 3. REQUEST FLOW:
@@ -157,7 +157,7 @@ console.log('Users:', users);
 // - USER TOKEN: Authenticates the user
 //   - Sent in Authorization: Bearer <token> header
 //   - Obtained via login flow
-//   - Validated in your API routes using misoClient.auth.validateToken()
+//   - Validated in your API routes using misoClient.validateToken()
 //
 // SECURITY:
 // - Client secret NEVER exposed to browser
@@ -188,13 +188,13 @@ app.get('/api/users', async (req, res) => {
   }
   
   // Validate user token with MISO Controller
-  const isValid = await misoClient.auth.validateToken(userToken);
+  const isValid = await misoClient.validateToken(userToken);
   if (!isValid) {
     return res.status(401).json({ error: 'Unauthorized - invalid token' });
   }
   
   // Get user info if needed
-  const userInfo = await misoClient.auth.getUserInfo(userToken);
+  const userInfo = await misoClient.getUser(userToken);
   
   // Token is valid, proceed with business logic
   res.json({ users: [], currentUser: userInfo });
@@ -209,7 +209,7 @@ function requireAuth(misoClient: MisoClient) {
       return res.status(401).json({ error: 'Unauthorized - no token' });
     }
     
-    const isValid = await misoClient.auth.validateToken(userToken);
+    const isValid = await misoClient.validateToken(userToken);
     if (!isValid) {
       return res.status(401).json({ error: 'Unauthorized - invalid token' });
     }
@@ -223,7 +223,7 @@ function requireAuth(misoClient: MisoClient) {
 // Use middleware
 app.get('/api/protected', requireAuth(misoClient), async (req, res) => {
   const userToken = (req as any).userToken;
-  const userInfo = await misoClient.auth.getUserInfo(userToken);
+  const userInfo = await misoClient.getUser(userToken);
   res.json({ message: 'Protected route', user: userInfo });
 });
 
@@ -290,17 +290,17 @@ const user = await dataClient.get('/api/users/1', {
   timeout: 5000,
 });`,
     post: `// POST request
-const newUser = await dataClient.post('/api/users', {
+const userData = {
   name: 'John Doe',
   email: 'john@example.com',
-});
+};
 
 // POST with error handling
 try {
   const result = await dataClient.post('/api/users', userData);
   console.log('User created:', result);
 } catch (error) {
-  console.error('Failed to create user:', error.message);
+  console.error('Failed to create user:', error);
 }`,
     put: `// PUT request (full update)
 const updatedUser = await dataClient.put('/api/users/1', {
@@ -311,15 +311,12 @@ const updatedUser = await dataClient.put('/api/users/1', {
 const patchedUser = await dataClient.patch('/api/users/1', {
   email: 'john.newemail@example.com',
 });`,
-    delete: `// DELETE request
-await dataClient.delete('/api/users/1');
-
-// DELETE with error handling
+    delete: `// DELETE with error handling
 try {
   await dataClient.delete('/api/users/1');
   console.log('User deleted');
 } catch (error) {
-  console.error('Failed to delete user:', error.message);
+  console.error('Failed to delete user:', error);
 }`,
   },
   authentication: {
@@ -331,17 +328,13 @@ if (isAuth) {
   console.log('User is not authenticated');
 }`,
     getToken: `// Get environment token
-const token = await dataClient.getEnvironmentToken();
-if (token) {
-  console.log('Token:', token);
-} else {
-  console.log('No token available');
-}`,
+await dataClient.getEnvironmentToken();
+console.log('An application token is available');`,
     getTokenInfo: `// Get client token information
 const tokenInfo = dataClient.getClientTokenInfo();
 if (tokenInfo) {
-  console.log('Token expires at:', tokenInfo.expiresAt);
-  console.log('Token issued at:', tokenInfo.issuedAt);
+  console.log('Application:', tokenInfo.application);
+  console.log('Environment:', tokenInfo.environment);
 }`,
     logout: `// Logout user
 try {
@@ -357,8 +350,8 @@ try {
   console.error('Redirect failed:', error.message);
 }`,
     handleOAuthCallback: `// OAuth callback handling (automatically called on initialization)
-// Token is extracted from URL hash fragment (#token=...) and stored securely
-// Hash fragment is immediately removed from URL (< 100ms) for security
+// In legacy mode, DataClient reads the token from the URL fragment
+// The SDK removes the token fragment from the URL
 
 // Auto-called on DataClient initialization
 const dataClient = new DataClient(config);
@@ -375,53 +368,19 @@ if (token) {
 // 2. Controller handles OAuth flow with Keycloak
 // 3. Controller redirects back: https://myapp.com/dashboard#token=eyJhbGc...
 // 4. handleOAuthCallback() extracts token from hash fragment
-// 5. Token is validated and stored in localStorage
-// 6. Hash fragment is immediately removed from URL (< 100ms)
+// 5. DataClient keeps the token in browser runtime state
+// 6. DataClient removes the token fragment from the URL
 // 7. User sees clean URL: https://myapp.com/dashboard`,
-    tokenRefresh: `// Token refresh callback (automatic refresh on 401 errors)
-// Configure onTokenRefresh callback to handle token renewal securely
-const dataClientWithRefresh = new DataClient({
-  baseUrl: 'https://api.example.com',
-  misoConfig: {
-    controllerUrl: 'https://controller.aifabrix.ai',
-    clientId: 'ctrl-dev-my-app',
-    clientTokenUri: '/api/v1/auth/client-token',
-  },
-  onTokenRefresh: async () => {
-    // Call your backend endpoint that handles refresh token securely
-    // Backend should use httpOnly cookies or session storage for refresh token
-    const response = await fetch('/api/refresh-token', {
-      method: 'POST',
-      credentials: 'include', // Include cookies for auth
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-    
-    if (!response.ok) {
-      throw new Error('Token refresh failed');
-    }
-    
-    const data = await response.json();
-    // Return new access token and expiration time
-    return {
-      token: data.token, // New access token
-      expiresIn: data.expiresIn, // Expiration in seconds
-    };
-  },
-});
+    tokenRefresh: `import { autoInitializeDataClient } from '@aifabrix/miso-client';
 
-// How it works:
-// - Automatically called when a request receives 401 Unauthorized
-// - Refreshes token using your secure backend endpoint
-// - Retries the original request with new token
-// - Prevents infinite retry loops with tokenRefreshAttempted flag
-// - Refresh tokens are NEVER stored in browser localStorage (security requirement)`,
+// Legacy mode uses the configured client-token endpoint for application token renewal.
+const dataClient = await autoInitializeDataClient();
+await dataClient.getEnvironmentToken();`,
   },
   caching: {
     enabled: `// Cache-enabled GET request
 const users = await dataClient.get('/api/users', {
-  cache: { enabled: true, ttl: 60000 }, // Cache for 60 seconds
+  cache: { enabled: true, ttl: 60 }, // Cache for 60 seconds
 });`,
     disabled: `// Cache-bypassed GET request
 const freshUsers = await dataClient.get('/api/users', {
@@ -434,14 +393,12 @@ console.log('Cache cleared');`,
   interceptors: {
     request: `// Set request interceptor
 dataClient.setInterceptors({
-  onRequest: async (url, options) => {
-    // Modify request before sending
+  onRequest: async (_url, options) => {
+    const headers = new Headers(options.headers);
+    headers.set('X-Custom-Header', 'value');
     return {
       ...options,
-      headers: {
-        ...options.headers,
-        'X-Custom-Header': 'value',
-      },
+      headers,
     };
   },
 });`,
@@ -463,7 +420,7 @@ dataClient.setInterceptors({
 });`,
   },
   roles: {
-    getRoles: `// Get user roles (auto-retrieves token from localStorage)
+    getRoles: `// Get user roles (using the signed-in user's token)
 const roles = await dataClient.getRoles();
 console.log('User roles:', roles);`,
     hasRole: `// Check specific role
@@ -489,7 +446,7 @@ await dataClient.clearRolesCache();
 console.log('Roles cache cleared');`,
   },
   permissions: {
-    getPermissions: `// Get user permissions (auto-retrieves token from localStorage)
+    getPermissions: `// Get user permissions (using the signed-in user's token)
 const permissions = await dataClient.getPermissions();
 console.log('User permissions:', permissions);`,
     hasPermission: `// Check specific permission
@@ -535,16 +492,19 @@ try {
 }`,
     apiError: `// Handle API errors
 try {
-  const result = await dataClient.post('/api/users', userData);
-} catch (error: any) {
-  if (error.status === 400) {
-    console.error('Validation error:', error.response?.data);
-  } else if (error.status === 401) {
+  await dataClient.post('/api/users', { email: 'invalid' });
+} catch (error) {
+  const status = error instanceof Error && 'statusCode' in error
+    ? error.statusCode
+    : undefined;
+  if (status === 400) {
+    console.error('Validation error:', error);
+  } else if (status === 401) {
     console.error('Unauthorized - please login');
-  } else if (error.status === 403) {
+  } else if (status === 403) {
     console.error('Forbidden - insufficient permissions');
   } else {
-    console.error('Request failed:', error.message);
+    console.error('Request failed:', error);
   }
 }`,
   },

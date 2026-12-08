@@ -5,6 +5,8 @@ import { Button } from '../ui/button';
 import { Copy, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { codeExamples } from './codeExamplesData';
+import { managedCodeExamples } from './managedCodeExamples';
+import type { ManagedDemoConfig } from '../../ManagedDemo';
 
 /**
  * Code Examples page component displaying copyable code examples for DataClient usage
@@ -19,7 +21,7 @@ import { codeExamples } from './codeExamplesData';
  * - Roles/permissions checks
  * - Error handling patterns
  */
-export function CodeExamplesPage() {
+export function CodeExamplesPage({ managed }: { managed?: ManagedDemoConfig } = {}) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   /**
@@ -47,7 +49,8 @@ export function CodeExamplesPage() {
           size="sm"
           variant="ghost"
           style={{ position: 'absolute', top: '0.5rem', right: '0.5rem' }}
-          className="z-10 opacity-0 group-hover:opacity-100 transition-opacity bg-background/80 backdrop-blur-sm"
+          className="z-10 bg-background/80 backdrop-blur-sm"
+          aria-label={copiedId === id ? 'Copied' : 'Copy code'}
           onClick={() => copyToClipboard(code, id)}
         >
           {copiedId === id ? (
@@ -59,6 +62,30 @@ export function CodeExamplesPage() {
       </pre>
     </div>
   );
+
+  if (managed) {
+    return (
+      <section className="demo-workspace">
+        <header className="demo-page-heading">
+          <div>
+            <h1>Code Examples</h1>
+            <p>Browser sign-in, authenticated API requests, and server identity for this app.</p>
+          </div>
+        </header>
+        {managedCodeExamples(managed).map(({ id, title, description, code }) => (
+          <Card key={id}>
+            <CardHeader>
+              <CardTitle>{title}</CardTitle>
+              <CardDescription>{description}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <CodeBlock code={code} id={id} />
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full">

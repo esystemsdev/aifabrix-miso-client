@@ -10,6 +10,11 @@ image:
   registry: aifabrixdevacr.azurecr.io
   registryMode: external
 port: 3083
+frontDoorRouting:
+  pattern: /miso-test/*
+  enabled: true
+  host: ${DEV_USERNAME}.${REMOTE_HOST}
+  tls: ${TLS_ENABLED}
 requires:
   database: false
   redis: false
@@ -17,8 +22,9 @@ requires:
 build:
   language: typescript
   envOutputPath: ../../.env
-  context: null
-  dockerfile: ""
+  context: ../..
+  dockerfile: builder/miso-test/Dockerfile
+  reloadStart: cd /app/server && exec node --watch dist/src/server.js
 repository:
   enabled: false
   repositoryUrl: ""
@@ -28,6 +34,7 @@ deployment:
 healthCheck:
   path: /health
   interval: 30
+  bashProbe: true
 authentication:
   type: azure
   enableSSO: true

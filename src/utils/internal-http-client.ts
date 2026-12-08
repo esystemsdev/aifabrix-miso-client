@@ -20,6 +20,7 @@ import { createDiagnosticSanitizer } from "./diagnostic-sanitizer";
 import {
   executeAuthStrategy,
   buildAuthStrategyConfig,
+  managedStrategyConfig,
   markOrdinaryAuthFailure,
 } from "./auth-strategy-request";
 import { resolveControllerUrl } from "./controller-url-resolver";
@@ -34,6 +35,11 @@ import {
 } from "./client-token-manager";
 import { LoggerContextStorage } from "../services/logger/logger-context-storage";
 import { RequestTarget, createExternalTransport } from "./request-target";
+import {
+  getManagedIdentity,
+  prepareManagedRequest,
+  prepareManagedRetry,
+} from "./managed-identity";
 
 export class InternalHttpClient {
   private axios: AxiosInstance;
@@ -46,8 +52,11 @@ export class InternalHttpClient {
 
   constructor(config: MisoClientConfig) {
     this.config = config;
-    this.target = new RequestTarget(config);
-    this.initializeTokenFromConfig(config);
+    const managed = getManagedIdentity(config);
+    this.target = new RequestTarget(
+      managed ? { ...config, controllerUrl: managed.receiver.href } : config,
+    );
+    if (!managed) this.initializeTokenFromConfig(config);
     this.axios = this.createAxiosInstance(config);
     this.external = createExternalTransport(config.timeout ?? 30000);
     this.setupInterceptors();
@@ -63,7 +72,6 @@ export class InternalHttpClient {
       : this.external;
   }
 
-  /** Initialize client token from config if provided */
   private initializeTokenFromConfig(config: MisoClientConfig): void {
     if (config.clientToken) {
       this.tokenState.token = config.clientToken;
@@ -76,7 +84,6 @@ export class InternalHttpClient {
     }
   }
 
-  /** Create and configure axios instance */
   private createAxiosInstance(config: MisoClientConfig): AxiosInstance {
     const controllerUrl = normalizeRootUrl(resolveControllerUrl(config));
     const isHttps = controllerUrl.startsWith("https://");
@@ -108,12 +115,12 @@ export class InternalHttpClient {
     });
   }
 
-  /** Setup request and response interceptors */
   private setupInterceptors(): void {
-    // Request interceptor: adds client token
     this.axios.interceptors.request.use(
       async (config: InternalAxiosRequestConfig) => {
         config.headers = config.headers || {};
+        this.attachTraceHeaders(config);
+        if (await this.prepareManagedTransport(config)) return config;
         const guard = getRuntimeGuard(this.config);
         if (guard) {
           guard.prepare?.(config);
@@ -124,7 +131,6 @@ export class InternalHttpClient {
           if (["x-client-id", "x-client-secret"].includes(name.toLowerCase()))
             delete config.headers[name];
         }
-        this.attachTraceHeaders(config);
         if (
           !config.headers["x-client-token"] &&
           !config.headers["x-client-id"]
@@ -144,10 +150,12 @@ export class InternalHttpClient {
       (error: AxiosError) => Promise.reject(error),
     );
 
-    // Response interceptor: handle 401 errors with auth-specific messages
     this.axios.interceptors.response.use(
       (response: AxiosResponse) => response,
       async (error: AxiosError) => {
+        const session = getManagedIdentity(this.config);
+        if (error.config && prepareManagedRetry(error, session))
+          return this.axios.request(error.config);
         if (error.response) {
           await getRuntimeGuard(this.config)?.response?.(
             error.response.status,
@@ -161,6 +169,16 @@ export class InternalHttpClient {
         return Promise.reject(error);
       },
     );
+  }
+
+  private async prepareManagedTransport(
+    config: InternalAxiosRequestConfig,
+  ): Promise<boolean> {
+    const managed = getManagedIdentity(this.config);
+    if (!managed) return false;
+    getRuntimeGuard(this.config)?.prepare?.(config);
+    await prepareManagedRequest(config, managed);
+    return true;
   }
 
   /** Attach correlation headers from async logger context when available. */
@@ -199,10 +217,6 @@ export class InternalHttpClient {
     this.tokenState.expiresAt = null;
   }
 
-  /**
-   * Get client token, fetching if needed
-   * Proactively refreshes if token will expire within 60 seconds
-   */
   private async getClientToken(): Promise<string | null> {
     // If token exists and not expired (with 60s buffer), return it
     if (isTokenValid(this.tokenState)) {
@@ -428,18 +442,7 @@ export class InternalHttpClient {
     return this.executeMethod<T>(method, url, data, config || {});
   }
 
-  /**
-   * Send authenticated request with user Bearer token
-   * Client token is sent as x-client-token header (via interceptor)
-   * User token is sent as Authorization: Bearer header
-   * @param method - HTTP method (GET, POST, PUT, DELETE)
-   * @param url - Request URL
-   * @param token - User authentication token (sent as Bearer token)
-   * @param data - Optional request body data
-   * @param config - Optional Axios request configuration
-   * @param authStrategy - Optional authentication strategy override
-   * @returns Response data of type T
-   */
+  /** Send a request with an explicitly selected user credential. */
   async authenticatedRequest<T>(
     method: "GET" | "POST" | "PUT" | "DELETE",
     url: string,
@@ -448,7 +451,7 @@ export class InternalHttpClient {
     config?: AxiosRequestConfig,
     authStrategy?: AuthStrategy,
   ): Promise<T> {
-    if (authStrategy)
+    if (authStrategy && !getManagedIdentity(this.config))
       return this.requestWithAuthStrategy<T>(
         method,
         url,
@@ -462,16 +465,7 @@ export class InternalHttpClient {
     });
   }
 
-  /**
-   * Make request with authentication strategy
-   * Tries authentication methods in priority order based on strategy
-   * @param method - HTTP method
-   * @param url - Request URL
-   * @param authStrategy - Authentication strategy configuration
-   * @param data - Optional request data
-   * @param config - Optional Axios request config
-   * @returns Response data
-   */
+  /** Apply explicit principal selection. Only legacy strategies may try fallback methods. */
   async requestWithAuthStrategy<T>(
     method: "GET" | "POST" | "PUT" | "DELETE",
     url: string,
@@ -481,6 +475,14 @@ export class InternalHttpClient {
   ): Promise<T> {
     if (!this.target.isController(url, config?.baseURL)) {
       return this.executeMethod<T>(method, url, data, config || {});
+    }
+    if (getManagedIdentity(this.config)) {
+      return this.executeMethod<T>(
+        method,
+        url,
+        data,
+        managedStrategyConfig(authStrategy, config),
+      );
     }
     return executeAuthStrategy(authStrategy, data, config, async (strategy) => {
       const guard = getRuntimeGuard(this.config);

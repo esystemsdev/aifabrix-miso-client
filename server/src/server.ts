@@ -32,6 +32,7 @@ import { rateLimit } from 'express-rate-limit';
 import { readFileSync } from 'fs';
 import {
   MisoClient,
+  MisoClientError,
   loadConfig,
   createClientTokenEndpoint,
   setErrorLogger,
@@ -40,8 +41,9 @@ import {
   AppError,
 } from '@aifabrix/miso-client';
 import { Request, Response, NextFunction } from 'express';
-import { loadEnvConfig } from './config/env';
+import { loadEnvConfig, loadManagedDemoConfig } from './config/env';
 import { notFoundHandler } from './middleware/error-handler';
+import { requireDemoUser } from './middleware/demo-auth';
 import {
   getUsers,
   getUserById,
@@ -57,19 +59,24 @@ import {
   getOrders,
 } from './routes/api';
 import { healthHandler } from './routes/health';
+import { disableDemoHttpCaching, mountDemo } from './config/ingress';
 
 const app = express();
+app.disable('etag');
+app.use(disableDemoHttpCaching);
 const envConfig = loadEnvConfig();
+const managed = process.env.MISO_AUTH_MODE === 'managed' ? loadManagedDemoConfig() : null;
+let workloadReady = false;
 const allowedOriginsSet = new Set(envConfig.misoAllowedOrigins);
+if (managed) allowedOriginsSet.add(new URL(managed.browser.redirectUri).origin);
 
 // Load config and create MisoClient (completely non-blocking - server starts immediately)
 let misoClient: MisoClient | null = null;
 
-// Defer MisoClient initialization to after server starts (don't block startup)
-// Use setImmediate to ensure server can start first
-setImmediate(() => {
+// Start Miso initialization after the HTTP listener is ready.
+function initializeMisoClient(): void {
   try {
-    const config = loadConfig();
+    const config = managed?.config ?? loadConfig();
     const controllerUrl = config.controllerPrivateUrl || config.controllerUrl || 'NOT CONFIGURED';
     const clientId = config.clientId || 'NOT CONFIGURED';
 
@@ -84,6 +91,30 @@ setImmediate(() => {
     misoClient
       .initialize()
       .then(async () => {
+        if (managed && misoClient) {
+          await misoClient.requestWithAuthStrategy('GET', '/api/v1/auth/roles', {
+            methods: ['client-token'],
+          });
+          workloadReady = true;
+        }
+        const publicUrl = managed?.browser.redirectUri ?? process.env.MISO_APP_PUBLIC_URL;
+        if (misoClient && publicUrl) {
+          try {
+            await misoClient.updateMyApplicationStatus(
+              {
+                status: 'healthy',
+                url: publicUrl,
+                internalUrl: process.env.MISO_APP_INTERNAL_URL,
+                port: envConfig.port,
+              },
+              { envKey: process.env.MISO_ENVIRONMENT || undefined }
+            );
+            console.log('[MisoClient] Published application status to Miso');
+          } catch (error) {
+            const statusCode = error instanceof MisoClientError ? error.statusCode : undefined;
+            console.error('[MisoClient] Could not publish application status', statusCode ?? '');
+          }
+        }
         // Configure error logger to use MisoClient logger with withRequest()
         setErrorLogger({
           async logError(message, options) {
@@ -117,6 +148,10 @@ setImmediate(() => {
         }
       })
       .catch(async (error) => {
+        if (managed) {
+          console.error('[MisoClient] Managed workload sign-in or role discovery failed');
+          return;
+        }
         // Log error using logger if available, otherwise console
         const errorMessage = error instanceof Error ? error.message : String(error);
         const errorStack = error instanceof Error ? error.stack : undefined;
@@ -168,7 +203,7 @@ setImmediate(() => {
     console.error('   Some endpoints may not work without MisoClient configured.');
     console.error('   Please check MISO_CLIENTID and MISO_CLIENTSECRET environment variables.');
   }
-});
+}
 
 // Middleware - strict credentialed CORS and lightweight API throttling.
 app.use((req, res, next) => {
@@ -201,6 +236,22 @@ app.use(
   })
 );
 
+const authenticateDemo = requireDemoUser({
+  browser: managed?.browser,
+  verifyLegacyUser: async (token) => Boolean(await misoClient?.getUser(token)),
+});
+app.use((req, res, next) => {
+  const path = req.path.toLowerCase();
+  if (path === '/api/demo/auth' || path === '/api/v1/auth/client-token') {
+    next();
+    return;
+  }
+  if (/^\/(?:api|test)(?:\/|$)/.test(path)) {
+    return authenticateDemo(req, res, next);
+  }
+  next();
+});
+
 // JSON parser (only for POST/PUT/PATCH)
 app.use(express.json());
 
@@ -208,13 +259,17 @@ app.use(express.json());
 // Server runs from server/ directory, so public is at ./public
 const publicPath = join(process.cwd(), 'public');
 if (existsSync(publicPath)) {
-  app.use(express.static(publicPath));
+  app.use(express.static(publicPath, { cacheControl: false, etag: false, lastModified: false }));
 }
 
 // Serve DataClient bundle
 // For demo purposes, we provide a minimal browser-compatible DataClient
 // In production, DataClient should be bundled with your build tool (webpack/vite/etc)
 app.get('/dataclient.js', (req, res) => {
+  if (managed) {
+    res.sendStatus(404);
+    return;
+  }
   try {
     res.setHeader('Content-Type', 'application/javascript');
 
@@ -605,9 +660,54 @@ app.get(
 
 // Client token endpoint with zero-config setup
 // Automatically includes DataClient configuration in response
+app.get('/api/demo/auth', (_req, res) => {
+  res.json(managed ? { mode: 'managed', ...managed.browser, workloadReady } : { mode: 'legacy' });
+});
+
+app.get(
+  '/api/demo/authorization',
+  asyncHandler(async (_req, res) => {
+    if (!managed) throw new AppError('Use the legacy authorization exercises', 404);
+    if (!misoClient || !process.env.MISO_ENVIRONMENT) {
+      throw new AppError('Miso authorization is unavailable', 503);
+    }
+    const bearerToken = res.locals.misoUserToken as string;
+    const params = {
+      environment: process.env.MISO_ENVIRONMENT,
+      application: managed.config.applicationKey,
+    };
+    const strategy = misoClient.createAuthStrategy(['bearer'], bearerToken);
+    try {
+      const [roles, permissions] = await Promise.all([
+        misoClient.requestWithAuthStrategy<{ data: { roles: string[] } }>(
+          'GET',
+          '/api/v1/auth/roles',
+          strategy,
+          undefined,
+          { params }
+        ),
+        misoClient.requestWithAuthStrategy<{ data: { permissions: string[] } }>(
+          'GET',
+          '/api/v1/auth/permissions',
+          strategy,
+          undefined,
+          { params }
+        ),
+      ]);
+      res.json({ roles: roles.data.roles, permissions: permissions.data.permissions });
+    } catch (error) {
+      const status = error instanceof MisoClientError ? error.statusCode : undefined;
+      if (status === 401 || status === 403)
+        throw new AppError('Miso refused the authorization lookup', status);
+      throw new AppError('Miso authorization is unavailable', 503);
+    }
+  }, 'getDemoAuthorization')
+);
+
 // createClientTokenEndpoint handles misoClient initialization check internally
 // Support both POST (standard) and GET (fallback compatibility)
 const clientTokenHandler = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (managed) throw new AppError('Use browser sign-in in managed mode', 404);
   // Check if MisoClient exists
   if (!misoClient) {
     throw new AppError(
@@ -714,13 +814,14 @@ app.use(
 const PORT = envConfig.port;
 
 // Set server timeout to prevent hanging
-const server = app.listen(PORT, '0.0.0.0', () => {
+const listener = mountDemo(app, managed?.appBasePath);
+const server = listener.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
   console.log(`📝 Demo page: http://localhost:${PORT}/`);
   console.log(`🏥 Health check: http://localhost:${PORT}/health`);
 
-  // MisoClient initialization happens in setImmediate above (non-blocking)
   console.log('✅ Server started successfully - ready to accept requests');
+  initializeMisoClient();
 });
 
 // Set server timeout

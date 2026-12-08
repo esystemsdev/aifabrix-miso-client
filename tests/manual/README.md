@@ -118,3 +118,40 @@ pnpm run test:encryption:live --credentials-file builder/miso-test/.env \
 The explicit URL is the dev01 controller configured in Builder. The generated
 container hostname and legacy localhost port in the app files may not be reachable
 from the host. Do not reuse this environment's key against another controller.
+
+## Key-authenticated encryption E2E
+
+For the signing-key transition, run the secret-free local HTTPS fixture:
+
+```bash
+pnpm run build:silent
+pnpm run test:e2e:key-encryption
+```
+
+Requires Linux, Bubblewrap (`bwrap`), OpenSSL and the repository's Node version.
+This separate command keeps these host requirements out of the portable HTTP E2E
+suite. Missing prerequisites fail the command; they are not reported as skipped passes.
+
+The built SDK reads a disposable P-256 signing key from the production path in a
+private read-only mount. No host key is modified. TLS verification stays enabled;
+the child trusts only its added test certificate plus the normal trust roots.
+A local issuer verifies the actual ES256 assertion and issues an RS256 access token;
+the local controller verifies that Bearer before accepting requests. No Axios,
+signer, token-acquisition or encryption-service method is mocked.
+
+Coverage includes direct and configuration-only bootstrap encryption round trips,
+cached token reuse, wrong encryption-key denial and recovery, revoked-application
+denial, bounded invalid-client retries, and missing/invalid signing keys. Every
+request is checked for absent legacy credential/token headers; grants contain no
+client secret. Captured console and final audit/debug events must exclude signing
+material, tokens and encryption values. Temporary keys and fixture state are removed.
+
+The registered client ID remains a non-secret identifier for the key owner. The
+separate encryption-key input is an existing encryption API requirement, not an
+authentication client secret. Fixture encryption uses an in-memory reference map;
+this proves SDK transport and diagnostic behavior, not Miso's encryption algorithm.
+
+This test is independent of the legacy client-ID/secret live harness. Keep legacy
+compatibility until Miso retires it, then remove it in the later SDK release. A
+local pass does not close deployed live-encryption qualification or replace
+`test:e2e:managed <miso-checkout>` against real disposable Keycloak/PostgreSQL.

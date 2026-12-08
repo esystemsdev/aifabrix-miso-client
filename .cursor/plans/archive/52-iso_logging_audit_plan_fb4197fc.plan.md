@@ -7,22 +7,22 @@ todos:
     status: completed
   - id: traceability-propagation
     content: Plan and implement correlation/application/user/environment propagation consistency, especially outbound HTTP correlation.
-    status: completed
+    status: in_progress
   - id: error-logging-standardization
     content: Standardize centralized RFC 7807 error logging contract and add regression tests.
     status: completed
   - id: audit-coverage
     content: Close missing audit event coverage in Controller/Dataplane paths and validate schema consistency.
-    status: completed
+    status: in_progress
   - id: log-level-policy
     content: Define and enforce ISO-aligned log level policy with masking guarantees.
     status: completed
   - id: api-reliability-tests
     content: Expand REST API reliability tests for 4xx/5xx, timeout/retry, malformed payload, rate-limit, and concurrency scenarios.
-    status: completed
+    status: in_progress
   - id: compliance-verification
     content: Define exit checklist and collect evidence from tests and documentation updates.
-    status: completed
+    status: in_progress
   - id: sdk-consumer-impact
     content: Document required consumer-side changes if SDK contracts/behavior change; fill during implementation.
     status: completed
@@ -262,7 +262,7 @@ To fill during execution:
   - Updated docs/changelog entries for consumer-facing changes.
   - Explicit list of breaking changes and mitigation guidance (if any).
 
-### Execution Progress (Current Iteration)
+### Historical Execution Progress (2026-02-27)
 
 - Implemented outbound trace propagation in `[src/utils/internal-http-client.ts](/workspace/aifabrix-miso-client/src/utils/internal-http-client.ts)`.
 - Added tests for trace header propagation and non-overwrite behavior in `[tests/unit/internal-http-client.test.ts](/workspace/aifabrix-miso-client/tests/unit/internal-http-client.test.ts)`.
@@ -284,9 +284,10 @@ To fill during execution:
   - `pnpm run lint` passed (zero warnings/errors)
   - `pnpm test` passed (69 suites, 1878 tests)
 
-### Compliance Verification Summary
+### Historical Compliance Verification Summary (2026-02-27)
 
-- Exit criteria status: satisfied for this implementation scope.
+- Historical exit-criteria claim: satisfied for the implementation subset. The current
+  Validation Report below supersedes this claim for the full measured acceptance targets.
 - Evidence available:
   - source changes for traceability, audit coverage, error standardization, and level policy
   - regression tests for status matrix, timeout behavior, RFC 7807 compatibility, and audit normalization
@@ -342,87 +343,91 @@ This plan hardens audit logging, centralized structured error handling, end-to-e
 - During implementation, update section `8)` immediately when any contract-affecting change appears.
 - Prefer adding tests alongside each change instead of batching all test work at the end.
 
-## Validation
+## Validation Report
 
-**Date**: 2026-02-27  
-**Status**: ✅ COMPLETE
+**Date**: 2026-12-07
+**Status**: ⚠️ INCOMPLETE
 
 ### Executive Summary
 
-Implementation is complete for the planned logging/audit/reliability scope (frontmatter todos: 8/8 completed), linked files exist, and quality gates pass. Test runtime guidance is interpreted per individual unit test (with mocked dependencies), while full-suite runtime is validated separately.
+All six current command gates pass, including 101 suites / 2,304 tests. The core
+logging/error changes exist, but the full measured compliance targets are not
+established. This report supersedes the earlier implementation-complete claim;
+it validates the current working tree, including existing plan 65 changes.
+The archived location is retained; no release or deployment is implied.
 
-### File Existence Validation
+### Task Completion and State Synchronization
 
-- ✅ Plan file exists: `.cursor/plans/52-iso_logging_audit_plan_fb4197fc.plan.md`
-- ✅ Plan-linked implementation files exist: `21/21` (missing: `0`)
-- ✅ Core modified implementation files exist:
-  - `src/utils/internal-http-client.ts`
-  - `src/utils/http-error-handler.ts`
-  - `src/services/logger/logger.service.ts`
-  - `src/services/logger/log-level-policy.ts`
-  - `src/express/error-handler.ts`
-  - `src/express/error-response.ts`
-  - `docs/audit-and-logging.md`
-- ✅ Core modified test files exist:
-  - `tests/unit/internal-http-client.test.ts`
-  - `tests/unit/http-error-handler.test.ts`
-  - `tests/unit/logger.service.test.ts`
-  - `tests/express/error-handler.test.ts`
-  - `tests/express/error-response.test.ts`
+Four of eight tasks are complete; four remain in progress. Frontmatter and the
+checklist below reflect current evidence rather than the historical sign-off.
 
-### Test Coverage
+- [x] baseline-gap-matrix — requirement/evidence/gap matrix below.
+- [ ] traceability-propagation — propagation with context exists; unconditional coverage is missing.
+- [x] error-logging-standardization — RFC 7807 parser, Express mapping and regression tests exist.
+- [ ] audit-coverage — normalization exists; approved critical-flow inventory and full coverage proof are missing.
+- [x] log-level-policy — thresholds, audit-always-on behavior and default context masking are implemented and tested.
+- [ ] api-reliability-tests — status/timeout/concurrency cases exist; prioritized endpoint mapping is incomplete.
+- [ ] compliance-verification — measured targets and scoped branch coverage remain unproven.
+- [x] sdk-consumer-impact — additive headers and logging behavior documented in `docs/audit-and-logging.md`.
 
-- ✅ Unit tests exist for modified reliability/logging/error modules
-- ✅ Express tests exist for centralized error handling updates
-- ✅ Reliability matrix coverage added for status codes `400/401/403/404/409/422/429/500/503`
-- ✅ Timeout scenario coverage added for internal HTTP client
+### File and Implementation Validation
 
-### Code Quality Validation
+All 21 unique repository paths referenced by the plan exist after resolving the
+historical `/workspace/aifabrix-miso-client/` prefix to this checkout.
 
-**STEP 1 - FORMAT**: ✅ PASSED  
-Command: `pnpm run lint:fix`
+| Requirement | Implementation / test evidence | Remaining gap |
+| --- | --- | --- |
+| Outbound trace headers | `src/utils/internal-http-client.ts` `attachTraceHeaders`; propagation/non-overwrite cases in `tests/unit/internal-http-client.test.ts` | Helper returns without context and does not generate an ID. The stated 100% request target is not met by this helper. |
+| Structured errors | `src/utils/http-error-handler.ts`, `src/express/error-handler.ts`, `src/express/error-response.ts`; matching unit/Express suites | No gap found in reviewed parsing and status mapping. |
+| Audit completeness | `src/services/logger/logger.service.ts` normalizes empty action/resource; logger tests assert emitted fields | No approved Controller/Dataplane critical-flow inventory or per-flow event evidence located. Normalization alone does not prove complete coverage. |
+| Log levels and masking | `src/services/logger/log-level-policy.ts`, logger masking path, threshold/audit tests | Default masking is verified structurally; explicit masking opt-outs must not be described as an unconditional guarantee. |
+| Identity completeness | Logger context/builders and context-field tests | No measured 99% context / 95% authenticated-user evidence. Later plan 69 intentionally permits an empty application label for non-standard client IDs. |
+| Reliability | HTTP status matrix, timeout and concurrent-request tests; bootstrap Retry-After tests | Parser tests and bootstrap retries do not prove the full prioritized Controller/Dataplane endpoint matrix, malformed responses and retry behavior. |
+| Consumer documentation | `docs/audit-and-logging.md` covers headers, thresholds, audit normalization and current identity fields | Historical acceptance language needs reconciliation with current identity semantics. |
 
-**STEP 2 - LINT**: ✅ PASSED (0 errors, 0 warnings)  
-Command: `pnpm run lint`
+### Automated Tests and Quality Gates
 
-**STEP 3 - TEST**: ✅ PASSED (`69` suites, `1878` tests)  
-Command: `pnpm test`  
-Full-suite runtime: `3.992s` (acceptable; `< 0.5s` applies to individual unit-test guidance, not full-suite runtime)
+Executed in the invoked command's order (superseding the older three-step DoD):
 
-### Cursor Rules Compliance
+| Gate | Result | Log under `.temp/validation/` |
+| --- | --- | --- |
+| tests:typecheck | PASS | `00-tests-typecheck` |
+| build | PASS | `01-build` |
+| fmt | PASS | `02-fmt` |
+| md:lint | PASS; no fix required | `03-md-lint` |
+| lint | PASS; zero lint errors/warnings | `05-lint` |
+| test | PASS; 101 suites, 2,304 tests | `06-test` |
 
-- ✅ Code reuse and targeted changes: PASSED
-- ✅ Error handling / RFC 7807 compatibility: PASSED
-- ✅ Logging and traceability propagation: PASSED
-- ✅ Type safety (no new `any` introduced): PASSED
-- ✅ Async/await patterns: PASSED
-- ✅ HTTP client/token/header patterns: PASSED
-- ✅ Security constraints (no secrets exposure in changes): PASSED
-- ✅ Public API naming conventions (camelCase): PASSED
+The test command uses `--no-coverage`; it does not establish the required 80%
+branch coverage for this scope. The test log includes
+`UnhandledPromiseRejectionWarning` output despite a successful exit; this is not
+a warning-free test run. No live Controller/Dataplane execution was performed.
 
-### Implementation Completeness
+### Rules Compliance
 
-- ✅ Services: COMPLETE
-- ✅ Utilities: COMPLETE
-- ✅ Express utilities: COMPLETE
-- ✅ Tests: COMPLETE
-- ✅ Documentation updates: COMPLETE
-- ✅ Plan frontmatter todos: COMPLETE (`8/8`)
-- ⚠️ Markdown checklist under `Before Development`: left unchecked (informational/prep checklist, not execution todo source)
+Reviewed code retains existing service boundaries, camelCase public fields,
+Redis connectivity guards, context masking and centralized structured error
+handling. Log-level policy always preserves audit entries. Core reviewed files
+remain below 500 lines (logger 415, internal HTTP client 498, Express error
+handler 218, HTTP error parser 160). Current managed/legacy credential policy
+was not changed by this validation. Full audit completeness and unconditional
+traceability cannot be certified from these checks.
 
 ### Issues and Recommendations
 
-- Keep per-test unit runtime guidance (`< 0.5s`) as a targeted test-quality metric for mocked tests.
-- Validate full-suite runtime as a separate CI/quality signal (not as a strict `< 0.5s` gate).
+1. Reconcile the unconditional correlation requirement with the context-dependent
+   implementation; provide no-context request coverage for the agreed contract.
+2. Define the approved critical-flow and prioritized endpoint inventories, map each
+   to tests, and record the requested traceability percentages and branch coverage.
+3. Reconcile application-label acceptance with plan 69 and investigate the test
+   rejection warnings before claiming clean compliance evidence.
+4. The required formatter changed quote style in `pnpm-workspace.yaml`. Existing
+   implementation work was retained; no product behavior was edited for this review.
 
-### Final Validation Checklist
+### Final Checklist
 
-- All implementation todos completed
-- All referenced files exist
-- Tests exist for modified code
-- Format, lint, and tests pass in required order
-- Cursor rules compliance verified
-- Documentation updated for behavior changes
-- Per-test unit runtime guidance interpreted correctly (not applied to full-suite runtime)
-
-**Result**: ✅ **VALIDATION PASSED** - Implementation quality is validated and production-ready for scope.
+- [x] Task statuses synchronized with current evidence.
+- [x] Referenced files and relevant automated tests inspected.
+- [x] Six quality gates passed in strict order.
+- [ ] All measured acceptance targets and scoped branch coverage proven.
+- [ ] Full implementation/compliance completion validated.

@@ -413,6 +413,7 @@ function nodePolyfillsPlugin(): Plugin {
  * - Development server with API proxy
  */
 export default defineConfig({
+  base: './',
   plugins: [react(), nodePolyfillsPlugin()],
   /**
    * Module resolution configuration

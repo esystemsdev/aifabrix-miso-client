@@ -2,7 +2,7 @@
  * Environment configuration tests
  */
 
-import { loadEnvConfig } from '../../config/env';
+import { loadEnvConfig, loadManagedDemoConfig } from '../../config/env';
 
 describe('loadEnvConfig', () => {
   const originalEnv = process.env;
@@ -121,5 +121,50 @@ describe('loadEnvConfig', () => {
     process.env.MISO_CLIENTSECRET = 'test-secret';
 
     expect(() => loadEnvConfig()).not.toThrow();
+  });
+});
+
+describe('managed demo configuration', () => {
+  const env = {
+    MISO_CONTROLLER_URL: 'https://controller.example/miso',
+    MISO_WEB_SERVER_URL: 'https://dev.example/miso',
+    MISO_APP_PUBLIC_URL: 'https://dev.example/miso-test/',
+    MISO_CLIENTID: 'miso-test-key',
+    KEYCLOAK_SERVER_URL: 'https://controller.example/auth',
+    KEYCLOAK_REALM: 'miso',
+    KEYCLOAK_CLIENT_ID: 'miso-controller',
+  };
+
+  it('configures server signing without a secret and publishes only browser settings', () => {
+    const { config, browser } = loadManagedDemoConfig({ ...env, MISO_CLIENTSECRET: 'not-used' });
+    expect(config).toMatchObject({ clientId: 'miso-test-key', managedIdentity: true });
+    expect(config.clientSecret).toBeUndefined();
+    expect(browser).toEqual({
+      controllerUrl: 'https://dev.example/miso',
+      redirectUri: 'https://dev.example/miso-test/',
+    });
+  });
+
+  it('keeps the controller and issuer paths while normalizing the app callback slash', () => {
+    const { browser, config, appBasePath } = loadManagedDemoConfig({
+      ...env,
+      MISO_APP_PUBLIC_URL: 'https://dev.example/tools/miso-test',
+      MISO_WEB_SERVER_URL: undefined,
+    });
+    expect(appBasePath).toBe('/tools/miso-test');
+    expect(browser).toEqual({
+      controllerUrl: 'https://controller.example/miso',
+      redirectUri: 'https://dev.example/tools/miso-test/',
+    });
+    expect(config.keycloak?.authServerUrl).toBe('https://controller.example/auth');
+  });
+
+  it('refuses a legacy client or an untrusted managed controller URL', () => {
+    expect(() => loadManagedDemoConfig({ ...env, MISO_CLIENTID: 'miso-test' })).toThrow(
+      'registered key client'
+    );
+    expect(() =>
+      loadManagedDemoConfig({ ...env, MISO_CONTROLLER_URL: 'http://controller.example' })
+    ).toThrow('MISO_CONTROLLER_URL must be a trusted URL');
   });
 });

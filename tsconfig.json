@@ -16,7 +16,7 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "preserveSymlinks": true,
+    "preserveSymlinks": false,
     "types": ["node"]
   },
   "include": ["src/**/*"],

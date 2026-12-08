@@ -5,6 +5,7 @@
 
 import { HttpClient } from "../utils/http-client";
 import { AuthStrategy } from "../types/config.types";
+import { getManagedIdentity } from "../utils/managed-identity";
 import {
   ValidateTokenRequest,
   ValidateTokenResponse,
@@ -107,6 +108,10 @@ export class AuthTokenApi {
   async getClientToken(
     authStrategy?: AuthStrategy,
   ): Promise<ClientTokenResponse> {
+    if (getManagedIdentity(this.httpClient.config))
+      throw new Error(
+        "Browser client token issuance is unavailable in managed identity mode",
+      );
     try {
       if (authStrategy) {
         return await this.httpClient.requestWithAuthStrategy<ClientTokenResponse>(
@@ -156,6 +161,10 @@ export class AuthTokenApi {
   async generateClientToken(
     authStrategy?: AuthStrategy,
   ): Promise<ClientTokenLegacyResponse> {
+    if (getManagedIdentity(this.httpClient.config))
+      throw new Error(
+        "Legacy token issuance is unavailable in managed identity mode",
+      );
     try {
       if (authStrategy) {
         return await this.httpClient.requestWithAuthStrategy<ClientTokenLegacyResponse>(

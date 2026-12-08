@@ -1,0 +1,10 @@
+.git
+.temp
+**/.temp
+**/.env
+**/.env.*
+**/.npmrc
+**/node_modules
+**/dist
+**/coverage
+server/public

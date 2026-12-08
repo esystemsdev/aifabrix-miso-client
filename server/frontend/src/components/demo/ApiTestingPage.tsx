@@ -16,7 +16,7 @@ import { ErrorHandlingTab } from './api-testing/ErrorHandlingTab';
  *
  * Uses the useApiTesting hook for all test logic and sub-components for tab content.
  */
-export function ApiTestingPage() {
+export function ApiTestingPage({ managed = false }: { managed?: boolean } = {}) {
   const { dataClient, isLoading: contextLoading } = useDataClient();
   const { result, isDisabled, httpMethods, auth, errors } = useApiTesting(
     dataClient,
@@ -41,7 +41,7 @@ export function ApiTestingPage() {
           <Tabs defaultValue="http" className="space-y-6">
             <TabsList>
               <TabsTrigger value="http">HTTP Methods</TabsTrigger>
-              <TabsTrigger value="auth">Authentication</TabsTrigger>
+              {!managed && <TabsTrigger value="auth">Authentication</TabsTrigger>}
               <TabsTrigger value="errors">Error Handling</TabsTrigger>
             </TabsList>
 
@@ -51,9 +51,11 @@ export function ApiTestingPage() {
             </TabsContent>
 
             {/* Authentication Tab */}
-            <TabsContent value="auth" className="space-y-6">
-              <AuthenticationTab isDisabled={isDisabled} auth={auth} />
-            </TabsContent>
+            {!managed && (
+              <TabsContent value="auth" className="space-y-6">
+                <AuthenticationTab isDisabled={isDisabled} auth={auth} />
+              </TabsContent>
+            )}
 
             {/* Error Handling Tab */}
             <TabsContent value="errors" className="space-y-6">

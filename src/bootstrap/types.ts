@@ -25,16 +25,19 @@ export interface SecretsRuntime {
   close(): Promise<void>;
 }
 
-export interface BootstrapSnapshot {
+export interface ManagedBootstrapSnapshot {
   protocolVersion: 1;
   issuedAt: string;
   context: BootstrapContext;
-  clientId: string;
-  clientToken: string;
-  clientTokenExpiresAt: string;
   configuration: Record<string, string>;
   refreshAfter: string;
   expiresAt: string;
+}
+
+export interface BootstrapSnapshot extends ManagedBootstrapSnapshot {
+  clientId: string;
+  clientToken: string;
+  clientTokenExpiresAt: string;
 }
 
 /** Fixed messages prevent transport errors from exposing credentials. */
@@ -43,4 +46,10 @@ export class BootstrapError extends Error {
     super(`Miso initialization failed (${code})`);
     this.name = "BootstrapError";
   }
+}
+
+/** Server-only key reference. Docker always uses /mnt/miso-key/signing-key.pem. */
+export interface ManagedIdentityOptions {
+  /** Full unversioned Azure Key Vault key id; defaults to MISO_CLIENT_KEY_ID. */
+  keyId?: string;
 }

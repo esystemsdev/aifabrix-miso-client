@@ -70,16 +70,54 @@ aifabrix deploy miso-test --controller http://localhost:3110 --environment miso
 
 ---
 
-## Using miso-client
+## Managed identity and browser sign-in
 
-> [miso-client](https://github.com/esystemsdev/aifabrix-miso-client)
+Build from the SDK repository root so Builder uses the repository context and
+`builder/miso-test/Dockerfile`. The image serves the real demo UI from `server/public`
+and starts the Express server from `server/`'s compiled output.
 
-After registering your app, you automatically get credentials in your secret file. Use miso-client for login, RBAC, audit logs, etc.
+The template selects `MISO_AUTH_MODE=managed`. Before starting it, provision
+`miso-test` as a managed application in Miso and use Builder to mount its own signing
+key at `/mnt/miso-key/signing-key.pem`, readable only by the container's Node user.
+Resolve `MISO_CLIENTID` to the registered key-client ID. Register the exact public app URL,
+including the final slash, as a browser redirect URI on Miso's public Keycloak client.
+Builder resolves `MISO_APP_PUBLIC_URL` with `url://public`, the server and browser Miso URLs
+with `url://miso-controller-public`, and the issuer with `url://keycloak-public`. `MISO_WEB_SERVER_URL`
+is the browser's controller address. The app uses the
+`/miso-test/*` front-door route and normalizes its resolved URL to a trailing slash for the
+registered callback. For example, on DEV03 use `https://dev03.aifabrix.dev/miso-test/`.
+Keep the controller and issuer paths supplied by Builder, such as `/miso` and `/auth`.
 
-**Rotate credentials if needed:**
+After startup, the demo reports its healthy status, public and internal URLs, and
+listening port through the SDK's `updateMyApplicationStatus` method. Miso stores
+the application URLs. The Keycloak browser client has its own redirect allowlist.
+
+For a source reload, build the SDK and demo first. After managed enrollment, run
+`aifabrix run miso-test --reload` from the SDK repository root. Builder mounts that
+checkout at `/app` and starts the compiled Express server in `/app/server`. This replaces
+the scaffold command and applies the demo's front-door route.
+
+Check `/miso-test/api/demo/auth` after the reload. It should return JSON for the demo.
+If it returns the Miso HTML with assets under `/miso/assets/`, the ingress is still
+serving the Miso Controller at the demo URL.
+
+The demo shows the outcome of server sign-in and role discovery separately from the browser
+user session. The browser uses Miso's public S256 PKCE flow and HttpOnly session cookie.
+For legacy testing, unset the managed mode and configure the existing legacy credentials.
+Miso manages the controller's allowed web origins and callback allowlist.
+
+With Miso plan 359 deployed, run Builder as an authorized operator to register this app's
+signing key. The key client is enrolled alongside the legacy secret client.
+
+Set the Builder secret `miso-test-controller-client-id` to the controller client ID
+configured in Miso for the target installation. Builder resolves it as `KEYCLOAK_CLIENT_ID`.
+Keycloak uses that ID as the managed access token audience, which the SDK verifies
+before making its first controller request.
+
+On DEV03, the controller client ID is `miso-controller`:
 
 ```bash
-aifabrix app rotate-secret miso-test --environment miso
+printf '%s\n' miso-controller | aifabrix secret set miso-test-controller-client-id --stdin
 ```
 
 ---

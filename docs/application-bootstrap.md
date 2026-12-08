@@ -1,8 +1,9 @@
 # Initialize application secrets
 
 The Node-only `initSecrets()` helper initializes a Miso client and secret accessor.
-Remote startup uses Miso client ID and secret to obtain a client token, then fetches
-the application's configuration from Miso. The SDK is independent of cloud providers.
+Remote startup authenticates the application and fetches its configuration from
+Miso. The startup helper supports legacy Miso credentials and Keycloak managed
+identity. Key-based Azure signing uses the Azure SDK with the application managed identity.
 
 ```typescript
 import { initSecrets } from "@aifabrix/miso-client/bootstrap";
@@ -41,7 +42,7 @@ MISO_CLIENTSECRET=<injected-by-your-secret-delivery-system>
 Remote mode does not load `.env`. Non-underscore credential names take precedence
 when both aliases are nonempty. Mode selection occurs before any local dotenv
 loading. Unknown modes fail immediately; failures never downgrade to local mode.
-Use `initSecrets()` without options; no external identity provider is accepted.
+Use `initSecrets()` without options for this legacy credential mode.
 
 The first request exchanges credentials at `POST /api/v1/auth/token` using
 `x-client-id` and `x-client-secret`. Miso responds with HTTP 201 and
@@ -57,6 +58,31 @@ normal-runtime foreign-origin/authentication overrides are refused. Each HTTP
 operation has at most three attempts, five seconds per attempt and a 1 MiB response
 cap. Initial grant plus snapshot share a 30-second deadline. Only network failures
 and 429/502/503/504 responses are retried; Retry-After above ten seconds fails safely.
+
+## Managed identity bootstrap
+
+Pass the server's [managed identity configuration](authentication.md#server-managed-identity)
+to `initSecrets(config)`. The SDK obtains the workload bearer from Keycloak and
+uses only that Bearer for `POST /api/v1/auth/bootstrap`; no client certificate is sent.
+The managed snapshot supplies configuration and the installation, application
+and environment context. The same runtime client serves normal Miso calls.
+Configuration refresh follows the snapshot lease and Keycloak token renewal
+follows the OAuth expiry.
+
+```typescript
+const runtime = await initSecrets(config);
+try {
+  const databaseUrl = runtime.secrets.require("DATABASE_URL");
+  // Start the service with databaseUrl and runtime.client.
+} finally {
+  await runtime.close();
+}
+```
+
+Qualification proves ES256 assertion sign-in at Keycloak and Bearer acceptance at Miso,
+including rotation and refusal without legacy fallback. The SDK integration
+test adapter uses the shared Miso 359 fixture. The CI job needs a published,
+reviewed fixture revision before activation.
 
 ## Refresh, rotation and recovery
 
@@ -126,5 +152,6 @@ Deployments migrating from an earlier bootstrap provider must update their mode 
 credential settings together with the SDK and call `initSecrets()` without provider
 options. Verify the controller implements both endpoints and the snapshot schema,
 then test startup, rotation, outage and denied access in the owning application.
-Roll back using a compatible SDK/configuration pair. Publishing the SDK alone does
+Keep both paths until Miso retires legacy; remove SDK compatibility only afterward.
+On failure, stop progression and repair forward without restoring removed paths. Publishing the SDK alone does
 not migrate application startup or connection-rebuild hooks.

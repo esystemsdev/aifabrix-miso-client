@@ -1,0 +1,159 @@
+.demo-workspace {
+  display: grid;
+  gap: 1.5rem;
+  width: min(100%, 70rem);
+  margin-inline: auto;
+  padding: clamp(1.25rem, 3.5vw, 3rem);
+}
+
+.demo-page-heading,
+.demo-quick-actions,
+.demo-card-title,
+.demo-status,
+.demo-grant-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.demo-page-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.demo-page-heading h1 {
+  color: var(--foreground);
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  font-weight: 650;
+  line-height: 1.2;
+  margin-bottom: 0.45rem;
+}
+
+.demo-page-heading p,
+.demo-details dt,
+.demo-empty-state {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.demo-signin-card {
+  max-width: 32rem;
+}
+
+.demo-signin-body {
+  display: grid;
+  justify-items: start;
+  gap: 1.15rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.demo-signin-body h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}
+
+.demo-signin-body p {
+  font-size: 0.875rem;
+}
+
+.demo-signin-body p:not(.text-destructive) {
+  color: var(--muted-foreground);
+}
+
+.demo-signin-icon,
+.demo-session-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 0.65rem;
+  background: var(--muted);
+}
+
+.demo-signin-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.demo-signin-icon svg,
+.demo-session-icon svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.demo-sidebar-session {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 0.75rem;
+  background: var(--background);
+}
+
+.demo-session-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.demo-session-icon {
+  width: 2rem;
+  height: 2rem;
+}
+
+.demo-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+
+.demo-card-title,
+.demo-grant-heading {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.demo-card-title svg,
+.demo-status svg,
+.demo-empty-state svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.demo-details,
+.demo-grants {
+  display: grid;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.demo-details dd {
+  font-size: 0.875rem;
+  margin-top: 0.25rem;
+}
+
+.demo-details code,
+.demo-grants li,
+.demo-grant-heading span {
+  background: var(--muted);
+  border-radius: 0.35rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.demo-grant-heading {
+  text-transform: capitalize;
+}
+.demo-quick-actions {
+  flex-wrap: wrap;
+}
+.demo-empty-state {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 1.5rem;
+}

@@ -1,5 +1,32 @@
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
-import { DataClient, autoInitializeDataClient } from '@aifabrix/miso-client';
+import {
+  DataClient,
+  autoInitializeDataClient,
+  type ApiRequestOptions,
+} from '@aifabrix/miso-client';
+import type { ManagedDemoConfig } from '../ManagedDemo';
+
+class FixtureDataClient extends DataClient {
+  // The fixture API uses neither controller logging nor browser application tokens.
+  protected override misoClient = null;
+
+  protected override request<T>(method: string, endpoint: string, options?: ApiRequestOptions) {
+    return super.request<T>(method, endpoint, {
+      ...options,
+      credentials: 'same-origin',
+      skipAuth: true,
+    });
+  }
+
+  protected override handleAuthError(): void {
+    // The sidebar owns the PKCE session, so clear fixture data without a legacy redirect.
+    this.clearCache();
+  }
+
+  override async getEnvironmentToken(): Promise<string> {
+    throw new Error('Managed demo fixtures do not use application tokens');
+  }
+}
 
 /**
  * Context value for DataClient
@@ -30,6 +57,7 @@ const DataClientContext = createContext<DataClientContextValue | undefined>(unde
 interface DataClientProviderProps {
   /** Child components */
   children: ReactNode;
+  managed?: ManagedDemoConfig;
   /** Optional initialization options */
   initOptions?: {
     clientTokenUri?: string;
@@ -51,7 +79,7 @@ interface DataClientProviderProps {
  * </DataClientProvider>
  * ```
  */
-export function DataClientProvider({ children, initOptions }: DataClientProviderProps) {
+export function DataClientProvider({ children, initOptions, managed }: DataClientProviderProps) {
   const [dataClient, setDataClient] = useState<DataClient | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -85,14 +113,20 @@ export function DataClientProvider({ children, initOptions }: DataClientProvider
     }
 
     try {
-      const client = await autoInitializeDataClient({
-        clientTokenUri: initOptions?.clientTokenUri,
-        baseUrl: initOptions?.baseUrl,
-        cacheConfig: initOptions?.cacheConfig ?? true,
-        onError: (err) => {
-          setError(err);
-        },
-      });
+      const client = managed
+        ? new FixtureDataClient({
+            baseUrl: managed.redirectUri,
+            misoConfig: { clientId: 'miso-test', controllerUrl: managed.controllerUrl },
+            audit: { enabled: false },
+          })
+        : await autoInitializeDataClient({
+            clientTokenUri: initOptions?.clientTokenUri,
+            baseUrl: initOptions?.baseUrl,
+            cacheConfig: initOptions?.cacheConfig ?? true,
+            onError: (err) => {
+              setError(err);
+            },
+          });
 
       setDataClient(client);
       setRetryCount(0); // Reset retry count on success

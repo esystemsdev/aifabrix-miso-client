@@ -2,6 +2,100 @@
 
 How to work with tokens, validate them, get user info, and handle login/logout. Minimal examples only.
 
+## Server managed identity
+
+Both paths remain supported during migration. With `managedIdentity` absent or false,
+the existing client ID/secret and client-token flow is unchanged. Set it to true explicitly
+for Miso 359 key-based authentication. A failure never switches paths.
+
+```typescript
+import { MisoClient, loadConfig } from "@aifabrix/miso-client";
+
+const config = {
+  ...loadConfig(),
+  managedIdentity: true,
+  applicationKey: "dataplane",
+};
+const client = new MisoClient(config);
+await client.initialize(); // Refuses a missing signing key before the app starts.
+try {
+  await client.requestWithAuthStrategy("GET", "/api/v1/auth/roles", {
+    methods: ["client-token"], // In managed mode this explicitly selects the workload.
+  });
+} finally {
+  await client.disconnect();
+}
+```
+
+Use the registered key-client id in `MISO_CLIENTID` (`MISO_CLIENT_ID` is the fallback alias).
+Existing Keycloak settings supply the trusted endpoints: `KEYCLOAK_SERVER_URL`,
+`KEYCLOAK_REALM`, optional `KEYCLOAK_PUBLIC_SERVER_URL`, and `KEYCLOAK_CLIENT_ID`
+(Miso's audience, not the caller id). TLS trust uses Node's standard trust configuration.
+The old certificate, private-key path, CA path, issuerUrl and audience managed options are refused.
+
+On Docker the SDK signs ES256 assertions with the owner-only P-256 PKCS #8 key at
+`/mnt/miso-key/signing-key.pem`. Builder creates and mounts that app's key; the SDK never
+creates, writes or registers it. On Azure set `MISO_CLIENT_KEY_ID` to the unversioned Key Vault
+key identifier. The SDK uses ManagedIdentityCredential and Key Vault sign; it does not use a
+client secret or export a private key. The public key and signature use the same resolved version.
+Key references can also be supplied as server-only `managedIdentityOptions.keyId`.
+
+The SDK sends `private_key_jwt` client assertions to Keycloak and uses the resulting Bearer
+without a client certificate or cnf binding. Renewal reads the current key. An invalid_client
+response gets one fresh-assertion retry; there is no secret fallback. A replayable managed resource
+request gets at most one renewal/replay after 401. POST, streams and 403 are not replayed.
+Explicit user and anonymous calls do not acquire managed credentials. Miso owns RBAC and binding.
+Managed grant tokens are checked against the configured Keycloak JWKS before caching.
+
+Legacy settings may remain during transition and are logged by name only when managed mode is
+selected. They remain usable by a separate legacy client and the isolated legacy browser helper;
+they are never used by a managed server request. Miso retires legacy first after consumer proof,
+then a later SDK release removes the client path. Recovery is fix-forward, not rollback.
+
+### Calls to another receiver
+
+```typescript
+import { createManagedReceiverClient } from "@aifabrix/miso-client/bootstrap";
+
+const receiver = createManagedReceiverClient(config, {
+  url: "https://services.example/dataplane",
+  applicationKey: "dataplane",
+});
+await receiver.post("/sync", payload);
+```
+
+The target URL must come from trusted application configuration. This creates a separate session
+pinned to that receiver origin and audience; it cannot add an audience grant in Keycloak.
+
+### Accepting managed callers
+
+```typescript
+import { ManagedReceiverVerifier } from "@aifabrix/miso-client/bootstrap";
+import { requireManagedIdentity } from "@aifabrix/miso-client";
+
+const verifier = new ManagedReceiverVerifier(config, {
+  applicationId: runtime.context!.applicationId,
+  environmentId: runtime.context!.environmentId,
+  maxAgeSeconds: 60,
+});
+app.post(
+  "/sync",
+  requireManagedIdentity(verifier, ["users:sync"]),
+  syncHandler,
+);
+```
+
+The verifier checks each token against trusted Keycloak JWKS, issuer, receiver application key,
+expiry and authorized client. Access-token algorithms default to RS256 and may be configured
+explicitly; they are independent of the ES256 client assertion. Miso then validates the active
+binding and returns current permissions scoped to the authenticated receiver. The middleware
+places that context in `res.locals.managedIdentity`. Policy results are cached at most 60 seconds,
+never past token/policy expiry; denials and outages fail closed. Configure the receiver's own
+trusted installation ids, not ids from the incoming request.
+
+The receiver contract currently follows the reviewed Miso 359 working-tree fixture. Production
+qualification and a released shared fixture are still required before consumer rollout.
+
 ## Get token from request
 
 ```typescript
@@ -202,3 +296,11 @@ never replays the failed operation. Streams and other non-replayable payloads ar
 not retried. Calls without an explicit strategy retain their existing behavior.
 External-origin requests do not acquire SDK credentials or use this fallback loop;
 provide external provider credentials explicitly in request config headers.
+
+### Server-only managed options
+
+Import `ManagedIdentityOptions` from `@aifabrix/miso-client/bootstrap` when typing
+protected deployment settings. DataClient does not accept managed options and
+rejects them before initialization, even if `managedIdentity` is false. Use
+MisoClient or `initSecrets` for Node workloads. Explicit human and anonymous calls
+use normal TLS trust without signing an application assertion.

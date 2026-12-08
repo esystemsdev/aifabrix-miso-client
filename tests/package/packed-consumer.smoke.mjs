@@ -57,6 +57,13 @@ const bootstrap = require("@aifabrix/miso-client/bootstrap");
 assert.equal(typeof root.MisoClient, "function");
 assert.equal(typeof filters.createRememberedFilterStore, "function");
 assert.equal(typeof bootstrap.initSecrets, "function");
+assert.equal(typeof bootstrap.signAssertion, "function");
+assert.equal(typeof bootstrap.ManagedReceiverVerifier, "function");
+assert.equal(typeof bootstrap.createManagedReceiverClient, "function");
+assert.equal(typeof root.requireManagedIdentity, "function");
+assert.equal(typeof root.beginBrowserPkceLogin, "function");
+assert.equal(typeof root.finishBrowserPkceLogin, "function");
+assert.equal(root.signAssertion, undefined);
 `;
   run(process.execPath, ["-e", commonJs], { cwd: consumer });
 
@@ -68,8 +75,32 @@ const bootstrap = await import("@aifabrix/miso-client/bootstrap");
 assert.equal(typeof root.MisoClient, "function");
 assert.equal(typeof filters.createRememberedFilterStore, "function");
 assert.equal(typeof bootstrap.initSecrets, "function");
+assert.equal(typeof bootstrap.signAssertion, "function");
+assert.equal(typeof bootstrap.ManagedReceiverVerifier, "function");
+assert.equal(typeof bootstrap.createManagedReceiverClient, "function");
+assert.equal(typeof root.requireManagedIdentity, "function");
+assert.equal(typeof root.beginBrowserPkceLogin, "function");
+assert.equal(typeof root.finishBrowserPkceLogin, "function");
+assert.equal(root.signAssertion, undefined);
 `;
   run(process.execPath, ["--input-type=module", "-e", esm], { cwd: consumer });
+
+  run(
+    process.execPath,
+    [
+      "--conditions=browser",
+      "-e",
+      `
+const assert = require("node:assert/strict");
+const browser = require("@aifabrix/miso-client/browser-pkce");
+assert.equal(typeof browser.beginBrowserPkceLogin, "function");
+assert.equal(typeof browser.finishBrowserPkceLogin, "function");
+assert.ok(Object.keys(require.cache).every(file =>
+  !/managed-|keyvault|@azure/.test(file.split("node_modules").at(-1))));
+`,
+    ],
+    { cwd: consumer },
+  );
 
   const browser = spawnSync(
     process.execPath,

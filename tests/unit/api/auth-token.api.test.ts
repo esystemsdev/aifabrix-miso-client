@@ -185,6 +185,85 @@ describe("AuthTokenApi", () => {
     });
   });
 
+  describe("client token response formats", () => {
+    it("normalizes a nested client-token reply and fills defaults", async () => {
+      mockHttpClient.request.mockResolvedValueOnce({
+        data: { token: "nested" },
+      });
+      await expect(authTokenApi.getClientToken()).resolves.toMatchObject({
+        success: true,
+        data: { token: "nested", expiresIn: 0, expiresAt: expect.any(String) },
+        timestamp: expect.any(String),
+      });
+      mockHttpClient.request.mockResolvedValueOnce({
+        data: { token: "full", expiresIn: 60, expiresAt: "2030-01-01" },
+        timestamp: "2029-01-01",
+      });
+      await expect(authTokenApi.getClientToken()).resolves.toEqual({
+        success: true,
+        data: { token: "full", expiresIn: 60, expiresAt: "2030-01-01" },
+        timestamp: "2029-01-01",
+      });
+    });
+
+    it("rejects an unexpected client-token reply", async () => {
+      mockHttpClient.request.mockResolvedValueOnce({ data: { other: 1 } });
+      await expect(authTokenApi.getClientToken()).rejects.toThrow(
+        "Unexpected response format from client-token endpoint",
+      );
+      mockHttpClient.request.mockResolvedValueOnce({});
+      await expect(authTokenApi.getClientToken()).rejects.toThrow(
+        "Unexpected response format from client-token endpoint",
+      );
+    });
+
+    it("normalizes nested and flat legacy token replies", async () => {
+      mockHttpClient.request.mockResolvedValueOnce({
+        data: { token: "nested", expiresIn: 30, expiresAt: "2030-01-01" },
+        timestamp: "2029-01-01",
+      });
+      await expect(authTokenApi.generateClientToken()).resolves.toEqual({
+        success: true,
+        token: "nested",
+        expiresIn: 30,
+        expiresAt: "2030-01-01",
+        timestamp: "2029-01-01",
+      });
+      mockHttpClient.request.mockResolvedValueOnce({ data: { token: "x" } });
+      await expect(authTokenApi.generateClientToken()).resolves.toMatchObject({
+        token: "x",
+        expiresIn: 0,
+      });
+      mockHttpClient.request.mockResolvedValueOnce({
+        token: "flat",
+        expiresIn: 45,
+        expiresAt: "2030-01-02",
+        timestamp: "2029-01-02",
+      });
+      await expect(authTokenApi.generateClientToken()).resolves.toEqual({
+        success: true,
+        token: "flat",
+        expiresIn: 45,
+        expiresAt: "2030-01-02",
+        timestamp: "2029-01-02",
+      });
+      mockHttpClient.request.mockResolvedValueOnce({ token: "bare" });
+      await expect(authTokenApi.generateClientToken()).resolves.toMatchObject({
+        token: "bare",
+        expiresIn: 0,
+        expiresAt: expect.any(String),
+        timestamp: expect.any(String),
+      });
+    });
+
+    it("rejects an unexpected legacy token reply", async () => {
+      mockHttpClient.request.mockResolvedValueOnce({ data: { token: 1 } });
+      await expect(authTokenApi.generateClientToken()).rejects.toThrow(
+        "Unexpected response format from token endpoint",
+      );
+    });
+  });
+
   describe("validateToken", () => {
     it("should call HttpClient.authenticatedRequest with correct parameters", async () => {
       const params: ValidateTokenRequest = {
