@@ -3,7 +3,7 @@
  * Provides mock endpoints for demonstrating DataClient capabilities
  */
 
-import { Request, Response } from 'express';
+import { Request, Response, type RequestHandler } from 'express';
 import { MisoClient, asyncHandler, AppError } from '@aifabrix/miso-client';
 
 // Mock data store (in-memory)
@@ -80,7 +80,7 @@ const orders: Array<{
  * GET /api/users - List all users
  * Demonstrates GET with caching
  */
-export function getUsers(misoClient: MisoClient | null) {
+export function getUsers(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     // Simulate delay for caching demonstration
     await new Promise((resolve) => {
@@ -105,7 +105,7 @@ export function getUsers(misoClient: MisoClient | null) {
 /**
  * GET /api/users/:id - Get user by ID
  */
-export function getUserById(misoClient: MisoClient | null) {
+export function getUserById(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     let user = users.find((u) => u.id === id);
@@ -146,7 +146,7 @@ export function getUserById(misoClient: MisoClient | null) {
  * POST /api/users - Create user
  * Demonstrates POST with data
  */
-export function createUser(misoClient: MisoClient | null) {
+export function createUser(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { name, email } = req.body;
 
@@ -180,7 +180,7 @@ export function createUser(misoClient: MisoClient | null) {
  * PUT /api/users/:id - Update user (full update)
  * Demonstrates PUT
  */
-export function updateUser(misoClient: MisoClient | null) {
+export function updateUser(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     const { name, email } = req.body;
@@ -236,7 +236,7 @@ export function updateUser(misoClient: MisoClient | null) {
  * PATCH /api/users/:id - Partial update user
  * Demonstrates PATCH
  */
-export function patchUser(misoClient: MisoClient | null) {
+export function patchUser(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     const updates = req.body;
@@ -294,7 +294,7 @@ export function patchUser(misoClient: MisoClient | null) {
  * Demonstrates DELETE
  * Note: For testing purposes, user ID "1" will be recreated on next GET/PUT/PATCH
  */
-export function deleteUser(misoClient: MisoClient | null) {
+export function deleteUser(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     const userIndex = users.findIndex((u) => u.id === id);
@@ -320,7 +320,7 @@ export function deleteUser(misoClient: MisoClient | null) {
  * GET /api/metrics - Return mock metrics
  * Demonstrates metrics endpoint
  */
-export function getMetrics(misoClient: MisoClient | null) {
+export function getMetrics(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (misoClient) {
       await misoClient.log.forRequest(req).info('Fetching metrics');
@@ -346,7 +346,7 @@ export function getMetrics(misoClient: MisoClient | null) {
  * GET /api/slow - Slow endpoint for timeout/retry testing
  * Demonstrates timeout scenarios
  */
-export function slowEndpoint(misoClient: MisoClient | null) {
+export function slowEndpoint(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     // Keep endpoint max delay below server timeout to avoid socket close before response.
     const MAX_DELAY_MS = 25_000;
@@ -396,7 +396,7 @@ export function slowEndpoint(misoClient: MisoClient | null) {
  * POST /api/v1/logs - Logging endpoint for MisoClient logger
  * Accepts audit logs and application logs from the SDK
  */
-export function logEndpoint(misoClient: MisoClient | null) {
+export function logEndpoint(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const logEntry = req.body;
 
@@ -427,7 +427,7 @@ export function logEndpoint(misoClient: MisoClient | null) {
  * GET /api/error/:code - Error endpoint for error handling testing
  * Demonstrates various error scenarios
  */
-export function errorEndpoint(misoClient: MisoClient | null) {
+export function errorEndpoint(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request): Promise<void> => {
     const { code } = req.params;
     const codeParam = Array.isArray(code) ? code[0] : code;
@@ -462,7 +462,7 @@ export function errorEndpoint(misoClient: MisoClient | null) {
  * GET /api/products - List all products
  * Demonstrates GET endpoint for monitoring/testing
  */
-export function getProducts(misoClient: MisoClient | null) {
+export function getProducts(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (misoClient) {
       await misoClient.log.forRequest(req).info('Fetching products list');
@@ -479,7 +479,7 @@ export function getProducts(misoClient: MisoClient | null) {
  * GET /api/orders - List all orders
  * Demonstrates GET endpoint for monitoring/testing
  */
-export function getOrders(misoClient: MisoClient | null) {
+export function getOrders(misoClient: MisoClient | null): RequestHandler {
   return asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (misoClient) {
       await misoClient.log.forRequest(req).info('Fetching orders list');

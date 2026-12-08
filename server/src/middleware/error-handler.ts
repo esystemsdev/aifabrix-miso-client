@@ -6,7 +6,7 @@
  * This file is kept for backward compatibility but should use handleRouteError in server.ts
  */
 
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction, type RequestHandler } from 'express';
 import { handleRouteError, asyncHandler, AppError } from '@aifabrix/miso-client';
 
 /**
@@ -30,6 +30,6 @@ export async function errorHandler(
  * 404 Not Found handler
  * Uses AppError for consistent error formatting
  */
-export const notFoundHandler = asyncHandler(async (req: Request, _res: Response): Promise<void> => {
+export const notFoundHandler: RequestHandler = asyncHandler(async (req: Request, _res: Response): Promise<void> => {
   throw new AppError(`Route ${req.method} ${req.path} not found`, 404);
 }, 'notFound');
