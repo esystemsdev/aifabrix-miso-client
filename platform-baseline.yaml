@@ -135,7 +135,7 @@ profiles:
       - { id: root-types, file: package.json, format: json, path: devDependencies.@types/node, operator: sameMajorFloor, expectedFrom: platform.node.typesCurrent }
       - { id: server-types, file: server/package.json, format: json, path: devDependencies.@types/node, operator: sameMajorFloor, expectedFrom: platform.node.typesCurrent }
       - { id: sdk-axios, file: package.json, format: json, path: dependencies.axios, expectedFrom: platform.dependencies.axios }
-      - { id: root-minimatch-override, file: pnpm-workspace.yaml, format: yaml, path: overrides.minimatch, expected: "9.0.7" }
+      - { id: root-minimatch-override, file: pnpm-workspace.yaml, format: yaml, path: overrides.minimatch, expected: "11.0.8" }
       - { id: server-minimatch-override, file: server/pnpm-workspace.yaml, format: yaml, path: overrides.minimatch, expected: "9.0.7" }
       - { id: yaml-parser, file: package.json, format: json, path: devDependencies.js-yaml, expectedFrom: platform.parsers.yamlDefault }
       - { id: release-age, file: pnpm-workspace.yaml, format: yaml, path: minimumReleaseAge, expectedFrom: platform.minimumReleaseAge }

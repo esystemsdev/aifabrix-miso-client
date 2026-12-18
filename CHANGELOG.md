@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.4.1] - 2026-12-18
+
+### Security
+
+- The SDK's own development and test dependencies take the fixed versions of their open
+  security alerts: follow-redirects 1.16.2, js-yaml 3.15.2, glob 14.0.6, qs 6.16.1,
+  minimatch 11.0.8 and brace-expansion 5.1.4. The published package and its runtime
+  dependency ranges are unchanged; an application resolves follow-redirects through axios.
+
 ## [5.4.0] - 2026-12-08
 
 ### Added
