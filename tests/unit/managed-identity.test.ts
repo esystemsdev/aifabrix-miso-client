@@ -575,6 +575,44 @@ describe("dual-path managed identity transport", () => {
       },
     );
 
+    /** A validly signed grant of exactly `length` characters, padded in one claim. */
+    const paddedSigner =
+      (length: number) => async (clientId: string, audience: string) => {
+        const iat = Math.floor(Date.now() / 1000);
+        for (let kid = 0; kid < 4; kid += 1)
+          for (let pad = length - 400; pad < length; pad += 1) {
+            const input = `${segment({ alg: "ES256", kid: "k".repeat(kid + 1), typ: "JWT" })}.${segment(
+              {
+                iss: clientId,
+                sub: clientId,
+                aud: audience,
+                iat,
+                exp: iat + 60,
+                jti: "j",
+                pad: "x".repeat(Math.floor(pad * 0.75)),
+              },
+            )}`;
+            const signature = sign("sha256", Buffer.from(input), {
+              key: privateKey,
+              dsaEncoding: "ieee-p1363",
+            }).toString("base64url");
+            const jwt = `${input}.${signature}`;
+            if (jwt.length === length) return jwt;
+            if (jwt.length > length) break;
+          }
+        throw new Error("no padding gives that length");
+      };
+
+    it("sends a signer result of exactly 64 KiB as the grant", async () => {
+      const signed = new MisoClient(withSigner(paddedSigner(65536)));
+      await signed.requestWithAuthStrategy("GET", "/api/v1/auth/roles", {
+        methods: ["client-token"],
+      });
+      expect(grants).toHaveLength(1);
+      expect(grants[0].get("client_assertion")).toHaveLength(65536);
+      await signed.disconnect();
+    });
+
     it("refuses a signer that is not a function, or one given with a key id", () => {
       expect(() => new MisoClient(withSigner("not-a-function"))).toThrow(
         "signing_key_invalid",
