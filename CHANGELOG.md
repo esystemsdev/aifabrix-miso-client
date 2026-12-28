@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.5.0] - 2026-12-29
+
+### Added
+
+- `managedIdentityOptions.sign`: an optional caller-supplied signer for managed sign-in, for an
+  application that keeps its own signing key. It signs each client assertion; the SDK sends it
+  and never sees the key. Not together with `keyId`. A signer that fails or returns no assertion
+  fails closed with `signing_key_unavailable`. Existing callers are unchanged.
+
 ## [5.4.1] - 2026-12-18
 
 ### Security

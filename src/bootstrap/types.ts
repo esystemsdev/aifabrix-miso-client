@@ -48,8 +48,23 @@ export class BootstrapError extends Error {
   }
 }
 
+/**
+ * Signs one private_key_jwt client assertion for `clientId` (as `iss` and `sub`) with `audience`
+ * (the realm issuer URL) as `aud`, and returns the compact JWT. The caller owns the key; the SDK
+ * never sees it.
+ */
+export type ManagedAssertionSigner = (
+  clientId: string,
+  audience: string,
+) => Promise<string>;
+
 /** Server-only key reference. Docker always uses /mnt/miso-key/signing-key.pem. */
 export interface ManagedIdentityOptions {
   /** Full unversioned Azure Key Vault key id; defaults to MISO_CLIENT_KEY_ID. */
   keyId?: string;
+  /**
+   * Sign client assertions with the caller's own key instead of a key file or a key reference.
+   * Not together with `keyId`; MISO_CLIENT_KEY_ID is then not read.
+   */
+  sign?: ManagedAssertionSigner;
 }
