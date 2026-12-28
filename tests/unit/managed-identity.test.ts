@@ -555,6 +555,7 @@ describe("dual-path managed identity transport", () => {
       ],
       ["returns nothing", async () => ""],
       ["returns a non-string", async () => ({ assertion: "x" })],
+      ["returns more than 64 KiB", async () => "a".repeat(65537)],
     ])(
       "fails closed with a fixed code when the signer %s",
       async (_label, signer) => {
