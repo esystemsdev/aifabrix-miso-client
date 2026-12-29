@@ -5,6 +5,12 @@ import { managedFailure, managedUrl } from "../utils/managed-settings";
 export interface ManagedReceiverTarget {
   /** Trusted receiver URL supplied by application configuration, never an incoming request. */
   url: string;
+  /**
+   * Where the calls go when the receiver is reached on another address than `url` (its internal
+   * address). Configuration only, https only; every request is pinned to it. The token's audience
+   * stays the application key either way.
+   */
+  connectUrl?: string;
   applicationKey: string;
 }
 
@@ -19,7 +25,8 @@ export function createManagedReceiverClient(
     !target.applicationKey?.trim()
   )
     throw managedFailure("managed_receiver_configuration");
-  const url = managedUrl(target.url).href;
+  managedUrl(target.url);
+  const url = managedUrl(target.connectUrl ?? target.url).href;
   return new InternalHttpClient({
     ...config,
     controllerUrl: url,
