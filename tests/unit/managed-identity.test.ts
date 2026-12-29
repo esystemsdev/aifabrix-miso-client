@@ -550,6 +550,50 @@ describe("dual-path managed identity transport", () => {
     });
   });
 
+  describe("a receiver reached on its internal address", () => {
+    it("connects to the internal address and pins every request to it", async () => {
+      const receiver = createManagedReceiverClient(config, {
+        url: "https://dataplane.example.test",
+        connectUrl: origin + "/dataplane",
+        applicationKey: "dataplane",
+      });
+      await receiver.get("/sync");
+      expect(requests[0].path).toBe("/dataplane/sync");
+      expect(requests[0].bearer).toMatch(/^Bearer /);
+      await expect(receiver.get(origin + "/other/sync")).rejects.toThrow();
+      getManagedIdentity(receiver.config)?.close();
+    });
+
+    it.each([
+      [
+        "an http connect address",
+        "https://dataplane.example.test",
+        "http://dataplane:3611",
+      ],
+      [
+        "an http registered address",
+        "http://dataplane.example.test",
+        "https://dataplane.internal.test",
+      ],
+      [
+        "a connect address with user info",
+        "https://dataplane.example.test",
+        "https://u:p@dataplane.internal.test",
+      ],
+    ])(
+      "refuses %s, so the Bearer never travels in clear text",
+      (_case, url, connectUrl) => {
+        expect(() =>
+          createManagedReceiverClient(config, {
+            url,
+            connectUrl,
+            applicationKey: "dataplane",
+          }),
+        ).toThrow();
+      },
+    );
+  });
+
   describe("caller-supplied signer (managedIdentityOptions.sign)", () => {
     /** Signs the way the SDK does, with the test key, so the token endpoint fake verifies it. */
     const callerSigner = jest.fn(async (clientId: string, audience: string) => {
