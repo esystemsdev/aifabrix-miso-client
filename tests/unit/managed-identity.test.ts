@@ -41,7 +41,13 @@ describe("dual-path managed identity transport", () => {
   let client: MisoClient;
   let config: MisoClientConfig;
   let grants: URLSearchParams[];
-  let requests: { path?: string; bearer?: string; legacy?: string }[];
+  let requests: {
+    path?: string;
+    bearer?: string;
+    legacy?: string;
+    forwarded?: string;
+  }[];
+  let keycloakCalls: { path?: string; host?: string; proto?: string }[];
   let rejectNext: number;
   let grantFailure: string | undefined;
   let wrongAudience: boolean;
@@ -61,8 +67,21 @@ describe("dual-path managed identity transport", () => {
       mode: 0o600,
     });
   }
+  /** Keycloak names its issuer after the host it was asked on, as the forwarded host says. */
+  function issuerFor(req: IncomingMessage): string {
+    const host = req.headers["x-forwarded-host"];
+    return typeof host === "string"
+      ? `${req.headers["x-forwarded-proto"]}://${host}/realms/miso`
+      : origin + "/realms/miso";
+  }
   function respond(req: IncomingMessage, res: ServerResponse) {
     res.setHeader("Content-Type", "application/json");
+    if (req.url?.startsWith("/realms/"))
+      keycloakCalls.push({
+        path: req.url,
+        host: req.headers["x-forwarded-host"] as string | undefined,
+        proto: req.headers["x-forwarded-proto"] as string | undefined,
+      });
     if (req.url === "/realms/miso/protocol/openid-connect/certs") {
       res.end(
         JSON.stringify({
@@ -92,7 +111,7 @@ describe("dual-path managed identity transport", () => {
         expect(decodeJwt(assertion)).toMatchObject({
           iss: CLIENT,
           sub: CLIENT,
-          aud: origin + "/realms/miso",
+          aud: issuerFor(req),
         });
         expect(form.has("client_secret")).toBe(false);
         expect(form.get("client_assertion_type")).toBe(
@@ -107,7 +126,7 @@ describe("dual-path managed identity transport", () => {
           return;
         }
         const payload = {
-          iss: origin + "/realms/miso",
+          iss: issuerFor(req),
           sub: "service-sub",
           typ: "Bearer",
           azp: CLIENT,
@@ -144,6 +163,7 @@ describe("dual-path managed identity transport", () => {
       path: req.url,
       bearer: req.headers.authorization,
       legacy: req.headers["x-client-token"] as string,
+      forwarded: req.headers["x-forwarded-host"] as string | undefined,
     });
     if (redirect) {
       res.writeHead(307, { Location: origin + "/foreign" }).end();
@@ -218,6 +238,7 @@ describe("dual-path managed identity transport", () => {
     rotate();
     grants = [];
     requests = [];
+    keycloakCalls = [];
     rejectNext = 0;
     grantFailure = undefined;
     wrongAudience = false;
@@ -482,6 +503,51 @@ describe("dual-path managed identity transport", () => {
     expect(requests[0].legacy).toBeUndefined();
     await expect(receiver.get(origin + "/other/sync")).rejects.toThrow();
     getManagedIdentity(receiver.config)?.close();
+  });
+
+  describe("Keycloak reached on its internal address, named by its public host", () => {
+    const PUBLIC = "https://public.example.test";
+
+    async function usePublicIssuer(): Promise<void> {
+      await client.disconnect();
+      config = {
+        ...config,
+        keycloak: { ...config.keycloak!, authServerPublicUrl: PUBLIC },
+      };
+      client = new MisoClient(config);
+    }
+
+    it("the grant and keys name the public host but go internal", async () => {
+      await usePublicIssuer();
+      await workload();
+      expect(keycloakCalls.map((call) => call.path)).toEqual([
+        "/realms/miso/protocol/openid-connect/token",
+        "/realms/miso/protocol/openid-connect/certs",
+      ]);
+      for (const call of keycloakCalls) {
+        expect(call.host).toBe("public.example.test");
+        expect(call.proto).toBe("https");
+      }
+      expect(decodeJwt(requests[0].bearer!.slice(7)).iss).toBe(
+        PUBLIC + "/realms/miso",
+      );
+    });
+
+    it("controller calls never carry forwarded headers", async () => {
+      await usePublicIssuer();
+      await workload();
+      expect(requests.length).toBeGreaterThan(0);
+      for (const req of requests) expect(req.forwarded).toBeUndefined();
+    });
+
+    it("one host sends no forwarded headers", async () => {
+      await workload();
+      expect(keycloakCalls.length).toBeGreaterThan(0);
+      for (const call of keycloakCalls) {
+        expect(call.host).toBeUndefined();
+        expect(call.proto).toBeUndefined();
+      }
+    });
   });
 
   describe("caller-supplied signer (managedIdentityOptions.sign)", () => {

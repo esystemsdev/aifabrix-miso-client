@@ -200,3 +200,33 @@ it("refuses unsafe startup cache or algorithm settings", () => {
       }),
   ).toThrow();
 });
+
+it("the receiver reads the issuer keys on the internal address, naming the public host", () => {
+  const { createRemoteJWKSet } = jest.requireMock("jose") as {
+    createRemoteJWKSet: jest.Mock;
+  };
+  createRemoteJWKSet.mockClear();
+  const session = jest.requireMock("../../../src/utils/managed-identity") as {
+    getManagedIdentity: () => { settings: Record<string, unknown> };
+  };
+  const internal = {
+    issuer,
+    certsUrl:
+      "https://keycloak-app.example.test/realms/r/protocol/openid-connect/certs",
+    forwardedHeaders: {
+      "X-Forwarded-Host": "public.example.test",
+      "X-Forwarded-Proto": "https",
+    },
+  };
+  const original = session.getManagedIdentity;
+  session.getManagedIdentity = () => ({ ...original(), settings: internal });
+  try {
+    new ManagedReceiverVerifier(config, options);
+  } finally {
+    session.getManagedIdentity = original;
+  }
+  expect(createRemoteJWKSet).toHaveBeenCalledWith(
+    new URL(internal.certsUrl),
+    expect.objectContaining({ headers: internal.forwardedHeaders }),
+  );
+});
