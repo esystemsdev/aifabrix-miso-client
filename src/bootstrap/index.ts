@@ -8,6 +8,7 @@ import { abortable, fetchManagedSnapshot } from "./transport";
 
 export type {
   ManagedIdentityOptions,
+  ManagedAssertionSigner,
   BootstrapContext,
   BootstrapSnapshot,
   SecretsRuntime,

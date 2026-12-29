@@ -54,17 +54,31 @@ export function managedSettings(config: MisoClientConfig) {
     managedUrl(serverBase).href.replace(/\/+$/, "") +
     realm +
     "/protocol/openid-connect/token";
-  const keyId =
-    config.managedIdentityOptions?.keyId ?? process.env.MISO_CLIENT_KEY_ID;
-  if (keyId !== undefined && (typeof keyId !== "string" || !keyId.trim()))
-    throw managedFailure("signing_key_invalid");
+  const { keyId, sign } = signingSource(config);
   logLegacySettings();
   return {
     issuer,
     tokenUrl,
     audience: kc.clientId,
     keyId,
+    sign,
   };
+}
+
+/** One key source: the caller's signer, or a key id (option, then MISO_CLIENT_KEY_ID), or the key file. */
+function signingSource(config: MisoClientConfig) {
+  const options = config.managedIdentityOptions;
+  const sign = options?.sign;
+  if (
+    sign !== undefined &&
+    (typeof sign !== "function" || options?.keyId !== undefined)
+  )
+    throw managedFailure("signing_key_invalid");
+  if (sign) return { keyId: undefined, sign };
+  const keyId = options?.keyId ?? process.env.MISO_CLIENT_KEY_ID;
+  if (keyId !== undefined && (typeof keyId !== "string" || !keyId.trim()))
+    throw managedFailure("signing_key_invalid");
+  return { keyId, sign: undefined };
 }
 
 const warned = new Set<string>();
@@ -87,7 +101,7 @@ function logLegacySettings(): void {
 
 function validateOptions(config: MisoClientConfig): void {
   for (const name of Object.keys(config.managedIdentityOptions ?? {})) {
-    if (name !== "keyId")
+    if (name !== "keyId" && name !== "sign")
       throw managedFailure(
         [
           "issuerUrl",

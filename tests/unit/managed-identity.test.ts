@@ -483,4 +483,150 @@ describe("dual-path managed identity transport", () => {
     await expect(receiver.get(origin + "/other/sync")).rejects.toThrow();
     getManagedIdentity(receiver.config)?.close();
   });
+
+  describe("caller-supplied signer (managedIdentityOptions.sign)", () => {
+    /** Signs the way the SDK does, with the test key, so the token endpoint fake verifies it. */
+    const callerSigner = jest.fn(async (clientId: string, audience: string) => {
+      const iat = Math.floor(Date.now() / 1000);
+      const input = `${segment({ alg: "ES256", kid: "caller-kid", typ: "JWT" })}.${segment(
+        {
+          iss: clientId,
+          sub: clientId,
+          aud: audience,
+          iat,
+          exp: iat + 60,
+          jti: `caller-${Math.random()}`,
+        },
+      )}`;
+      const signature = sign("sha256", Buffer.from(input), {
+        key: privateKey,
+        dsaEncoding: "ieee-p1363",
+      });
+      return `${input}.${signature.toString("base64url")}`;
+    });
+    const withSigner = (signer: unknown): MisoClientConfig => ({
+      ...config,
+      managedIdentityOptions: { sign: signer } as never,
+    });
+    beforeEach(() => {
+      callerSigner.mockClear();
+      // Count key file reads from this test only.
+      jest.mocked(readSigningKey).mockClear();
+    });
+
+    it("signs grants with the caller's signer and reads no key file", async () => {
+      const signed = new MisoClient(withSigner(callerSigner));
+      await signed.requestWithAuthStrategy("GET", "/api/v1/auth/roles", {
+        methods: ["client-token"],
+      });
+      expect(callerSigner).toHaveBeenCalledWith(
+        CLIENT,
+        origin + "/realms/miso",
+      );
+      expect(readSigningKey).not.toHaveBeenCalled();
+      expect(grants).toHaveLength(1);
+      expect(requests[0].bearer).toMatch(/^Bearer /);
+      expect(requests[0].legacy).toBeUndefined();
+      await signed.disconnect();
+    });
+
+    it("signs a receiver client's grants with the caller's signer", async () => {
+      const receiver = createManagedReceiverClient(withSigner(callerSigner), {
+        url: origin + "/dataplane",
+        applicationKey: "dataplane",
+      });
+      await receiver.get("/sync");
+      expect(callerSigner).toHaveBeenCalledWith(
+        CLIENT,
+        origin + "/realms/miso",
+      );
+      expect(readSigningKey).not.toHaveBeenCalled();
+      expect(requests[0].path).toBe("/dataplane/sync");
+      expect(requests[0].bearer).toMatch(/^Bearer /);
+      getManagedIdentity(receiver.config)?.close();
+    });
+
+    it.each([
+      [
+        "throws",
+        async () => {
+          throw new Error("sensitive signer detail");
+        },
+      ],
+      ["returns nothing", async () => ""],
+      ["returns a non-string", async () => ({ assertion: "x" })],
+      ["returns more than 64 KiB", async () => "a".repeat(65537)],
+    ])(
+      "fails closed with a fixed code when the signer %s",
+      async (_label, signer) => {
+        const signed = new MisoClient(withSigner(signer));
+        const call = signed.requestWithAuthStrategy(
+          "GET",
+          "/api/v1/auth/roles",
+          {
+            methods: ["client-token"],
+          },
+        );
+        await expect(call).rejects.toThrow("signing_key_unavailable");
+        await expect(call).rejects.not.toThrow("sensitive signer detail");
+        expect(grants).toHaveLength(0);
+        expect(readSigningKey).not.toHaveBeenCalled();
+        await signed.disconnect();
+      },
+    );
+
+    /** A validly signed grant of exactly `length` characters, padded in one claim. */
+    const paddedSigner =
+      (length: number) => async (clientId: string, audience: string) => {
+        const iat = Math.floor(Date.now() / 1000);
+        for (let kid = 0; kid < 4; kid += 1)
+          for (let pad = length - 400; pad < length; pad += 1) {
+            const input = `${segment({ alg: "ES256", kid: "k".repeat(kid + 1), typ: "JWT" })}.${segment(
+              {
+                iss: clientId,
+                sub: clientId,
+                aud: audience,
+                iat,
+                exp: iat + 60,
+                jti: "j",
+                pad: "x".repeat(Math.floor(pad * 0.75)),
+              },
+            )}`;
+            const signature = sign("sha256", Buffer.from(input), {
+              key: privateKey,
+              dsaEncoding: "ieee-p1363",
+            }).toString("base64url");
+            const jwt = `${input}.${signature}`;
+            if (jwt.length === length) return jwt;
+            if (jwt.length > length) break;
+          }
+        throw new Error("no padding gives that length");
+      };
+
+    it("sends a signer result of exactly 64 KiB as the grant", async () => {
+      const signed = new MisoClient(withSigner(paddedSigner(65536)));
+      await signed.requestWithAuthStrategy("GET", "/api/v1/auth/roles", {
+        methods: ["client-token"],
+      });
+      expect(grants).toHaveLength(1);
+      expect(grants[0].get("client_assertion")).toHaveLength(65536);
+      await signed.disconnect();
+    });
+
+    it("refuses a signer that is not a function, or one given with a key id", () => {
+      expect(() => new MisoClient(withSigner("not-a-function"))).toThrow(
+        "signing_key_invalid",
+      );
+      expect(
+        () =>
+          new MisoClient({
+            ...config,
+            managedIdentityOptions: {
+              sign: callerSigner,
+              keyId: "kid",
+            } as never,
+          }),
+      ).toThrow("signing_key_invalid");
+    });
+  });
 });

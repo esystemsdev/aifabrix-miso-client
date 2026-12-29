@@ -1,13 +1,15 @@
 import axios from "axios";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { managedFailure } from "./managed-settings";
-import type { SignedClientAssertion } from "../bootstrap/managed-assertion-signer";
+import type { ManagedAssertionSigner } from "../bootstrap/types";
 
 export interface ManagedSignInSettings {
   issuer: string;
   tokenUrl: string;
   audience: string;
   keyId?: string;
+  /** The caller's own signer (managedIdentityOptions.sign); replaces the key file and key id. */
+  sign?: ManagedAssertionSigner;
 }
 
 const issuerKeys = new WeakMap<
@@ -31,13 +33,32 @@ function issuerJwks(settings: ManagedSignInSettings) {
 async function assertion(
   clientId: string,
   settings: ManagedSignInSettings,
-): Promise<SignedClientAssertion> {
+): Promise<string> {
+  if (settings.sign) return callerAssertion(settings.sign, clientId, settings);
   const modulePath = ["..", "bootstrap", "managed-assertion-signer"].join("/");
   // eslint-disable-next-line @typescript-eslint/no-var-requires -- Node-only signing boundary.
   const signer = require(
     modulePath,
   ) as typeof import("../bootstrap/managed-assertion-signer");
-  return signer.signAssertion(clientId, settings.issuer, settings.keyId);
+  return (await signer.signAssertion(clientId, settings.issuer, settings.keyId))
+    .assertion;
+}
+
+/** The caller's signer: a fixed code on any failure, never its error or its return value. */
+async function callerAssertion(
+  sign: ManagedAssertionSigner,
+  clientId: string,
+  settings: ManagedSignInSettings,
+): Promise<string> {
+  let signed: unknown;
+  try {
+    signed = await sign(clientId, settings.issuer);
+  } catch {
+    throw managedFailure("signing_key_unavailable");
+  }
+  if (typeof signed !== "string" || !signed || signed.length > 65536)
+    throw managedFailure("signing_key_unavailable");
+  return signed;
 }
 
 /** Grant requests have no resource interceptors, redirects, legacy credential or raw errors. */
@@ -56,7 +77,7 @@ export async function acquireManagedToken(
           client_id: clientId,
           client_assertion_type:
             "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-          client_assertion: signed.assertion,
+          client_assertion: signed,
         }).toString(),
         {
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
