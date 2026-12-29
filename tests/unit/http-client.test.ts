@@ -1996,6 +1996,16 @@ describe("HttpClient", () => {
     });
 
     describe("response interceptor - error", () => {
+      /**
+       * The interceptor answers with a rejected promise. Attach its handler at once: a rejection
+       * left unhandled while a test awaits timers crashes the worker on Node 24. A test that
+       * checks the rejection still awaits the returned promise.
+       */
+      const callErrorInterceptor = (error: unknown): Promise<unknown> => {
+        const result = responseErrorFn(error);
+        result.catch(() => undefined);
+        return result;
+      };
       beforeEach(() => {
         jest.useFakeTimers();
       });
@@ -2057,7 +2067,7 @@ describe("HttpClient", () => {
         const jwt = require("jsonwebtoken");
         jwt.decode.mockReturnValue({ sub: "user-123" });
 
-        const resultPromise = responseErrorFn(error);
+        const resultPromise = callErrorInterceptor(error);
 
         // Advance timers to trigger async logging (fire-and-forget)
         jest.advanceTimersByTime(1);
@@ -2100,7 +2110,7 @@ describe("HttpClient", () => {
           message: "Network Error",
         };
 
-        const result = responseErrorFn(error);
+        const result = callErrorInterceptor(error);
 
         // Advance timers and wait for promises to settle
         jest.advanceTimersByTime(1);
@@ -2147,7 +2157,7 @@ describe("HttpClient", () => {
           message: "Internal Server Error",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2181,7 +2191,7 @@ describe("HttpClient", () => {
           message: "Unknown error",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2214,7 +2224,7 @@ describe("HttpClient", () => {
           // No message field
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2249,7 +2259,7 @@ describe("HttpClient", () => {
           message: "Bad Request",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2279,7 +2289,7 @@ describe("HttpClient", () => {
           message: "Bad Request",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2306,7 +2316,7 @@ describe("HttpClient", () => {
           message: "Not Found",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2333,7 +2343,7 @@ describe("HttpClient", () => {
           message: "Server Error",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2360,7 +2370,7 @@ describe("HttpClient", () => {
           message: "Server Error",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2373,7 +2383,7 @@ describe("HttpClient", () => {
           message: "Network Error",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2390,7 +2400,7 @@ describe("HttpClient", () => {
           message: "Network Error",
         };
 
-        responseErrorFn(error);
+        callErrorInterceptor(error);
 
         jest.advanceTimersByTime(1);
         await flushTimersAndPromises();
@@ -2418,7 +2428,7 @@ describe("HttpClient", () => {
         };
 
         // Should not throw even if logger rejects
-        const result = responseErrorFn(error);
+        const result = callErrorInterceptor(error);
 
         // The error handler should reject the error (not throw from logging)
         expect(result).toBeInstanceOf(Promise);
