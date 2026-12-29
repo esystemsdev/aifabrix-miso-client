@@ -1,9 +1,10 @@
 import axios from "axios";
 import { createHash } from "node:crypto";
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { jwtVerify, type JWTPayload } from "jose";
 import type { MisoClientConfig } from "../types/config.types";
 import { getManagedIdentity } from "../utils/managed-identity";
 import { managedFailure } from "../utils/managed-settings";
+import { issuerKeySet } from "../utils/managed-keycloak-signin";
 import { joinApiRoot } from "../utils/url-join";
 import {
   parseReceiverPolicy,
@@ -14,7 +15,7 @@ import {
 /** Node-only verifier. Local JWT validity is necessary, but Miso remains the policy authority. */
 export class ManagedReceiverVerifier {
   private readonly session: NonNullable<ReturnType<typeof getManagedIdentity>>;
-  private readonly jwks: ReturnType<typeof createRemoteJWKSet>;
+  private readonly jwks: ReturnType<typeof issuerKeySet>;
   private readonly key: string;
   private readonly options: ManagedReceiverOptions;
   private readonly maxAge: number;
@@ -60,10 +61,7 @@ export class ManagedReceiverVerifier {
     this.key = config.applicationKey;
     this.options = { ...options, algorithms: [...algorithms] };
     this.maxAge = maxAge;
-    this.jwks = createRemoteJWKSet(
-      new URL(session.settings.issuer + "/protocol/openid-connect/certs"),
-      { timeoutDuration: 5000, cooldownDuration: 30000, cacheMaxAge: 60000 },
-    );
+    this.jwks = issuerKeySet(session.settings);
   }
 
   /** Verify every incoming token, including on a policy cache hit. */

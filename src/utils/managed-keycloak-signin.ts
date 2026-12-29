@@ -6,6 +6,10 @@ import type { ManagedAssertionSigner } from "../bootstrap/types";
 export interface ManagedSignInSettings {
   issuer: string;
   tokenUrl: string;
+  /** The issuer keys on the internal address; the issuer's own address when absent. */
+  certsUrl?: string;
+  /** Sent on every Keycloak call: the public host, when the internal address differs. */
+  forwardedHeaders?: Record<string, string>;
   audience: string;
   keyId?: string;
   /** The caller's own signer (managedIdentityOptions.sign); replaces the key file and key id. */
@@ -17,13 +21,25 @@ const issuerKeys = new WeakMap<
   ReturnType<typeof createRemoteJWKSet>
 >();
 
+/** The issuer's key set, read where the token is requested, naming the public host. */
+export function issuerKeySet(settings: ManagedSignInSettings) {
+  return createRemoteJWKSet(
+    new URL(
+      settings.certsUrl ?? settings.issuer + "/protocol/openid-connect/certs",
+    ),
+    {
+      timeoutDuration: 5000,
+      cooldownDuration: 30000,
+      cacheMaxAge: 60000,
+      headers: { ...settings.forwardedHeaders },
+    },
+  );
+}
+
 function issuerJwks(settings: ManagedSignInSettings) {
   let jwks = issuerKeys.get(settings);
   if (!jwks) {
-    jwks = createRemoteJWKSet(
-      new URL(settings.issuer + "/protocol/openid-connect/certs"),
-      { timeoutDuration: 5000, cooldownDuration: 30000, cacheMaxAge: 60000 },
-    );
+    jwks = issuerKeySet(settings);
     issuerKeys.set(settings, jwks);
   }
   return jwks;
@@ -80,7 +96,10 @@ export async function acquireManagedToken(
           client_assertion: signed,
         }).toString(),
         {
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          headers: {
+            ...settings.forwardedHeaders,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
           adapter: "http",
           maxRedirects: 0,
           proxy: false,

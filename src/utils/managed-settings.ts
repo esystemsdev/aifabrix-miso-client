@@ -29,6 +29,23 @@ export function managedUrl(value: string): URL {
   throw managedFailure("managed_identity_endpoint_invalid");
 }
 
+/**
+ * Keycloak names its issuer after the host a request arrives on. A server reaches it on the
+ * internal address, so a request there names the public host it stands for: then the issuer, the
+ * token's `iss` and the assertion audience are the public ones while the call stays internal.
+ * Nothing when both addresses share a host.
+ */
+export function publicIssuerForwardHeaders(
+  publicUrl: URL,
+  internalUrl: URL,
+): Record<string, string> {
+  if (publicUrl.host === internalUrl.host) return {};
+  return {
+    "X-Forwarded-Host": publicUrl.host,
+    "X-Forwarded-Proto": publicUrl.protocol.replace(":", ""),
+  };
+}
+
 /** Managed config uses existing Keycloak settings; legacy options cannot silently survive. */
 export function managedSettings(config: MisoClientConfig) {
   if (
@@ -49,16 +66,20 @@ export function managedSettings(config: MisoClientConfig) {
   const issuerBase = kc.authServerPublicUrl || kc.authServerUrl;
   const serverBase = kc.authServerPrivateUrl || kc.authServerUrl;
   const realm = `/realms/${encodeURIComponent(kc.realm)}`;
-  const issuer = managedUrl(issuerBase).href.replace(/\/+$/, "") + realm;
-  const tokenUrl =
-    managedUrl(serverBase).href.replace(/\/+$/, "") +
-    realm +
-    "/protocol/openid-connect/token";
+  const publicUrl = managedUrl(issuerBase);
+  const internalUrl = managedUrl(serverBase);
+  const issuer = publicUrl.href.replace(/\/+$/, "") + realm;
+  const internalRealm = internalUrl.href.replace(/\/+$/, "") + realm;
+  const tokenUrl = internalRealm + "/protocol/openid-connect/token";
+  const certsUrl = internalRealm + "/protocol/openid-connect/certs";
+  const forwardedHeaders = publicIssuerForwardHeaders(publicUrl, internalUrl);
   const { keyId, sign } = signingSource(config);
   logLegacySettings();
   return {
     issuer,
     tokenUrl,
+    certsUrl,
+    forwardedHeaders,
     audience: kc.clientId,
     keyId,
     sign,
