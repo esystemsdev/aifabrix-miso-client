@@ -273,3 +273,11 @@ const user = await finishBrowserPkceLogin(options);
 Register the exact callback URI in Miso and use the same options on both pages. Miso sets the
 user session cookies on callback. The helper validates state and removes the verifier and callback
 parameters before exchanging the code. Subsequent requests use the established user session.
+
+For a branded chooser on a controller supporting Q1021, read `getBrowserPkceConfig(options)`
+from the same entry point. Its `providers` array contains `alias`, `displayName`, and optional
+`providerId`. Pass `{ ...options, idpHint: provider.alias }` to start the selected provider.
+Use `{ ...options, silent: true }` to try an existing browser session. If the callback throws
+`BrowserPkceLoginRequiredError`, show the chooser. The SDK returns that error only after checking
+the callback and consuming a live, matching silent transaction. It performs no code exchange in
+that case. With an older controller, the SDK exposes an empty provider list and default sign-in still works.
