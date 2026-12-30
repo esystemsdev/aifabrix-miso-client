@@ -209,6 +209,13 @@ export type {
 
 export {
   beginBrowserPkceLogin,
+  BrowserPkceLoginRequiredError,
   finishBrowserPkceLogin,
+  getBrowserPkceConfig,
 } from "./utils/browser-pkce";
-export type { BrowserPkceOptions } from "./utils/browser-pkce";
+export type {
+  BrowserPkceConfig,
+  BrowserPkceLoginOptions,
+  BrowserPkceOptions,
+  BrowserPkceProvider,
+} from "./utils/browser-pkce";

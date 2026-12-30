@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.6.0] - 2026-12-30
+
+### Added
+
+- Browser PKCE configuration returns the enabled sign-in providers when the Controller supplies
+  them. Browser login accepts optional provider and silent sign-in selections.
+- Silent sign-in reports a typed login-required result after validating and consuming the
+  browser transaction, so the caller can show the interactive chooser.
+
 ## [5.5.0] - 2026-12-29
 
 ### Added

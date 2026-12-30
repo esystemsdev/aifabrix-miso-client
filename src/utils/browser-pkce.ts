@@ -6,7 +6,42 @@ export interface BrowserPkceOptions {
   redirectUri: string;
 }
 
-type Transaction = { state: string; verifier: string; expiresAt: number };
+export interface BrowserPkceLoginOptions extends BrowserPkceOptions {
+  /** Enabled Keycloak broker alias from browser configuration. */
+  idpHint?: string;
+  /** Attempt an existing Keycloak session without an interactive prompt. */
+  silent?: boolean;
+}
+
+export interface BrowserPkceProvider {
+  alias: string;
+  displayName: string;
+  providerId?: string;
+}
+
+export interface BrowserPkceConfig {
+  clientId: string;
+  redirectUri: string;
+  codeChallengeMethod: "S256";
+  providers: BrowserPkceProvider[];
+}
+
+/** A matching, unexpired silent transaction requires interactive login. */
+export class BrowserPkceLoginRequiredError extends Error {
+  readonly code = "browser_pkce_login_required";
+
+  constructor() {
+    super("browser_pkce_login_required");
+    this.name = "BrowserPkceLoginRequiredError";
+  }
+}
+
+type Transaction = {
+  state: string;
+  verifier: string;
+  expiresAt: number;
+  silent: boolean;
+};
 const CALLBACK_FIELDS = [
   "code",
   "state",
@@ -86,12 +121,29 @@ async function browserRequest(
   }
 }
 
-/** Start a five-minute, single-tab login and return the validated authorization URL. */
-export async function beginBrowserPkceLogin(
-  options: BrowserPkceOptions,
-): Promise<string> {
-  const { root, key } = configuration(options);
-  const redirectUri = options.redirectUri;
+function decodeProvider(value: unknown): BrowserPkceProvider {
+  if (!value || typeof value !== "object")
+    throw new Error("browser_pkce_invalid_configuration");
+  const { alias, displayName, providerId } = value as Record<string, unknown>;
+  if (
+    typeof alias !== "string" ||
+    !alias ||
+    typeof displayName !== "string" ||
+    !displayName ||
+    (providerId !== undefined && typeof providerId !== "string")
+  )
+    throw new Error("browser_pkce_invalid_configuration");
+  return {
+    alias,
+    displayName,
+    ...(providerId === undefined ? {} : { providerId }),
+  };
+}
+
+async function readBrowserPkceConfig(
+  root: string,
+  redirectUri: string,
+): Promise<BrowserPkceConfig> {
   const query = new URLSearchParams({ redirectUri });
   const config = await browserRequest(
     root,
@@ -101,10 +153,37 @@ export async function beginBrowserPkceLogin(
     typeof config.clientId !== "string" ||
     !config.clientId ||
     config.redirectUri !== redirectUri ||
-    config.codeChallengeMethod !== "S256"
+    config.codeChallengeMethod !== "S256" ||
+    (config.providers !== undefined && !Array.isArray(config.providers))
   )
     throw new Error("browser_pkce_invalid_configuration");
+  return {
+    clientId: config.clientId,
+    redirectUri,
+    codeChallengeMethod: "S256",
+    providers: (config.providers ?? []).map(decodeProvider),
+  };
+}
 
+/** Read the registered callback configuration and the available broker buttons. */
+export async function getBrowserPkceConfig(
+  options: BrowserPkceOptions,
+): Promise<BrowserPkceConfig> {
+  return readBrowserPkceConfig(
+    configuration(options).root,
+    options.redirectUri,
+  );
+}
+
+/** Start a five-minute, single-tab login and return its validated redirect URL. */
+export async function beginBrowserPkceLogin(
+  options: BrowserPkceLoginOptions,
+): Promise<string> {
+  const { root, key, callback } = configuration(options);
+  const redirectUri = options.redirectUri;
+  const config = await readBrowserPkceConfig(root, redirectUri);
+  const idpHint = options.idpHint?.trim();
+  const silent = options.silent === true;
   const state = encode(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = encode(
@@ -118,63 +197,109 @@ export async function beginBrowserPkceLogin(
     redirectUri,
     state,
     codeChallenge: challenge,
+    ...(idpHint ? { idpHint } : {}),
+    ...(silent ? { silent } : {}),
   });
-  const expected = {
-    client_id: config.clientId,
-    redirect_uri: redirectUri,
-    state,
-    response_type: "code",
-    code_challenge_method: "S256",
-    code_challenge: challenge,
-  };
   if (typeof login.loginUrl !== "string" || login.state !== state)
     throw new Error("browser_pkce_invalid_login");
   const url = webUrl(login.loginUrl);
-  for (const [field, value] of Object.entries(expected)) {
-    const supplied = url.searchParams.getAll(field);
-    if (supplied.length !== 1 || supplied[0] !== value)
-      throw new Error("browser_pkce_invalid_login");
+  const directCallback =
+    silent &&
+    isLoginRequired(url, state) &&
+    matchesCallback(scrubCallback(url), callback);
+  if (!directCallback) {
+    validateLoginParameters(url, {
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      state,
+      response_type: "code",
+      code_challenge_method: "S256",
+      code_challenge: challenge,
+      ...(idpHint ? { kc_idp_hint: idpHint } : {}),
+      ...(silent ? { prompt: "none" } : {}),
+    });
   }
   const transaction: Transaction = {
     state,
     verifier,
     expiresAt,
+    silent,
   };
   window.sessionStorage.setItem(key, JSON.stringify(transaction));
   return url.href;
 }
 
+function validateLoginParameters(
+  url: URL,
+  expected: Record<string, string>,
+): void {
+  for (const [field, value] of Object.entries(expected)) {
+    const supplied = url.searchParams.getAll(field);
+    if (supplied.length !== 1 || supplied[0] !== value)
+      throw new Error("browser_pkce_invalid_login");
+  }
+}
+
+function scrubCallback(url: URL): URL {
+  const clean = new URL(url.href);
+  for (const field of CALLBACK_FIELDS) clean.searchParams.delete(field);
+  clean.hash = "";
+  return clean;
+}
+
+function matchesCallback(actual: URL, expected: URL): boolean {
+  return (
+    actual.origin === expected.origin &&
+    actual.pathname === expected.pathname &&
+    actual.searchParams.toString() === expected.searchParams.toString()
+  );
+}
+
+function isLoginRequired(url: URL, state: string): boolean {
+  const errors = url.searchParams.getAll("error");
+  const states = url.searchParams.getAll("state");
+  return (
+    errors.length === 1 &&
+    errors[0] === "login_required" &&
+    states.length === 1 &&
+    states[0] === state &&
+    !url.searchParams.has("code")
+  );
+}
+
 function consumeCallback(callback: URL, key: string) {
   const current = new URL(window.location.href);
-  const codes = current.searchParams.getAll("code");
-  const states = current.searchParams.getAll("state");
-  const denied = current.searchParams.has("error");
-  for (const field of CALLBACK_FIELDS) current.searchParams.delete(field);
-  current.hash = "";
-  if (
-    current.origin !== callback.origin ||
-    current.pathname !== callback.pathname ||
-    current.searchParams.toString() !== callback.searchParams.toString()
-  )
+  const clean = scrubCallback(current);
+  if (!matchesCallback(clean, callback))
     throw new Error("browser_pkce_invalid_callback");
-  window.history.replaceState(window.history.state, "", current.href);
+
+  window.history.replaceState(window.history.state, "", clean.href);
   const stored = window.sessionStorage.getItem(key);
   window.sessionStorage.removeItem(key);
+  if (!stored) throw new Error("browser_pkce_invalid_callback");
+
+  const states = current.searchParams.getAll("state");
+  const transaction = readTransaction(stored);
   if (
-    !stored ||
-    denied ||
-    codes.length !== 1 ||
-    !codes[0] ||
-    codes[0].length > 4096 ||
-    states.length !== 1
+    states.length !== 1 ||
+    transaction.state !== states[0] ||
+    transaction.expiresAt <= Date.now()
   )
     throw new Error("browser_pkce_invalid_callback");
-  const transaction = readTransaction(stored);
-  if (transaction.state !== states[0] || transaction.expiresAt <= Date.now())
+  if (transaction.silent && isLoginRequired(current, transaction.state))
+    throw new BrowserPkceLoginRequiredError();
+
+  const codes = current.searchParams.getAll("code");
+  if (
+    current.searchParams.has("error") ||
+    codes.length !== 1 ||
+    !codes[0] ||
+    codes[0].length > 4096
+  )
     throw new Error("browser_pkce_invalid_callback");
   return {
     code: codes[0],
-    state: states[0],
+    state: transaction.state,
     codeVerifier: transaction.verifier,
   };
 }
@@ -193,6 +318,7 @@ function readTransaction(stored: string): Transaction {
         state: parsed.state,
         verifier: parsed.verifier,
         expiresAt: parsed.expiresAt,
+        silent: parsed.silent === true,
       };
   } catch {
     // Invalid browser storage may contain confidential callback material.
