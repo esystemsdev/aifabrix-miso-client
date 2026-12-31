@@ -1,19 +1,34 @@
 /**
  * Extract/remove x-client-token from browser URL query or hash.
+ *
+ * Deprecated: nothing puts a client token in an application URL. Every export here is kept,
+ * unchanged, until the next major version.
  */
 
+/**
+ * Browser location parts read for a client token.
+ * @deprecated Nothing puts a client token in an application URL; removed in the next major version.
+ */
 export type ClientTokenUrlSource = {
   href: string;
   search: string;
   hash: string;
 };
 
+/**
+ * Options for extractClientTokenFromUrl.
+ * @deprecated Nothing puts a client token in an application URL; removed in the next major version.
+ */
 export type ExtractClientTokenFromUrlOptions = {
   /** When omitted, uses window.location in browser environments. */
   location?: ClientTokenUrlSource;
   paramName?: string;
 };
 
+/**
+ * Options for removeClientTokenFromUrl.
+ * @deprecated Nothing puts a client token in an application URL; removed in the next major version.
+ */
 export type RemoveClientTokenFromUrlOptions =
   ExtractClientTokenFromUrlOptions & {
     replaceUrl?: (nextHref: string) => void;
@@ -40,6 +55,7 @@ function extractFromParams(
 
 /**
  * Read client token from query string, then hash fragment.
+ * @deprecated Nothing puts a client token in an application URL; removed in the next major version.
  */
 export function extractClientTokenFromUrl(
   options: ExtractClientTokenFromUrlOptions = {},
@@ -66,6 +82,7 @@ export function extractClientTokenFromUrl(
 
 /**
  * Remove client token param from URL without navigation.
+ * @deprecated Nothing puts a client token in an application URL; removed in the next major version.
  */
 export function removeClientTokenFromUrl(
   options: RemoveClientTokenFromUrlOptions = {},

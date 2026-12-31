@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- `extractClientTokenFromUrl`, `removeClientTokenFromUrl` and their option and location types
+  are deprecated. Nothing puts a client token in an application URL any more. They work as
+  before and are removed in the next major version.
+
 ## [5.6.0] - 2026-12-30
 
 ### Added
