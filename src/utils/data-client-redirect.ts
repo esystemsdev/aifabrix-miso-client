@@ -115,14 +115,13 @@ function resolveLoginPath(config: DataClientConfig): string {
  * 1. User visits: http://localhost:4111/dataplane/
  * 2. redirectToLogin() redirects to: {controllerPublicUrl}{loginUrl}?redirect={redirectUrl}&x-client-token={token}
  * 3. Controller handles OAuth flow and redirects back after authentication
- * 4. Controller redirects to: {redirectUrl}#token={userToken}
- * 5. DataClient.handleOAuthCallback() extracts token from hash for runtime session continuity
+ * 4. Controller sets the session in an httpOnly cookie and sends the browser to the plain {redirectUrl}
+ *    (no token in the URL)
+ * 5. DataClient.handleOAuthCallback() still reads a #token=... fragment when a URL carries one
  *
  * Security:
- * - Token is passed in hash fragment (#token=...) not query parameter
- * - Hash fragments are NOT sent to server (not in logs)
- * - Hash fragments are NOT stored in browser history
- * - Token is immediately removed from URL after extraction
+ * - The controller puts no token in the redirect URL; the session travels in the httpOnly cookie
+ * - When a URL does carry a #token=... fragment, it is removed from the URL right after it is read
  *
  * @param config - DataClient configuration
  * @param getClientTokenFn - Function to get client token
