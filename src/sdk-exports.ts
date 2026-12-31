@@ -178,6 +178,7 @@ export { resolveBrowserApiBaseUrl } from "./utils/browser-api-base-url";
 export type { ResolveBrowserApiBaseUrlOptions } from "./utils/browser-api-base-url";
 export { alignLoopbackHostnameWithPage } from "./utils/loopback-host-alignment";
 export type { AlignLoopbackHostnameOptions } from "./utils/loopback-host-alignment";
+// Deprecated: removed in the next major version (see client-token-url).
 export {
   extractClientTokenFromUrl,
   removeClientTokenFromUrl,
