@@ -108,28 +108,29 @@ function resolveLoginPath(config: DataClientConfig): string {
 
 /**
  * Redirect to controller login page
- * Redirects user browser directly to controller's login URL with client token
+ * Redirects user browser directly to controller's login URL
  * NO API CALLS - just browser redirect
  *
  * Flow:
  * 1. User visits: http://localhost:4111/dataplane/
- * 2. redirectToLogin() redirects to: {controllerPublicUrl}{loginUrl}?redirect={redirectUrl}&x-client-token={token}
+ * 2. redirectToLogin() redirects to: {controllerPublicUrl}{loginUrl}?redirect={redirectUrl}
  * 3. Controller handles OAuth flow and redirects back after authentication
  * 4. Controller sets the session in an httpOnly cookie and sends the browser to the plain {redirectUrl}
  *    (no token in the URL)
  * 5. DataClient.handleOAuthCallback() still reads a #token=... fragment when a URL carries one
  *
  * Security:
- * - The controller puts no token in the redirect URL; the session travels in the httpOnly cookie
+ * - No token is put in the login URL, and the controller puts none in the redirect URL; the session
+ *   travels in the httpOnly cookie
  * - When a URL does carry a #token=... fragment, it is removed from the URL right after it is read
  *
  * @param config - DataClient configuration
- * @param getClientTokenFn - Function to get client token
+ * @param _getClientTokenFn - Not used: the login URL carries no token (kept for API compatibility)
  * @param redirectUrl - Optional redirect URL to return to after login (defaults to current page URL)
  */
 export async function redirectToLogin(
   config: DataClientConfig,
-  getClientTokenFn: () => Promise<string | null>,
+  _getClientTokenFn: () => Promise<string | null>,
   redirectUrl?: string,
 ): Promise<void> {
   if (!isBrowser()) return;
@@ -151,14 +152,12 @@ export async function redirectToLogin(
     throw err;
   }
 
-  const clientToken = await getClientTokenFn();
   const loginPath = resolveLoginPath(config);
   const loginUrl = /^https?:\/\//i.test(loginPath)
     ? new URL(loginPath)
     : new URL(joinApiRoot(controllerUrl, loginPath));
 
   loginUrl.searchParams.set("redirect", finalRedirectUrl);
-  if (clientToken) loginUrl.searchParams.set("x-client-token", clientToken);
   performRedirect(loginUrl.toString());
 }
 
@@ -203,27 +202,26 @@ function buildAbsoluteRedirectUrl(relativeOrAbsolute: string): string {
  * Logout user and redirect to controller logout page
  * Clears tokens from localStorage, clears cache, and redirects to controller logout URL
  * NO API CALLS - just browser redirect
- * Controller handles the logout process
+ * Controller handles the logout process. The logout URL carries only the redirect parameter, never a
+ * user or client token.
  *
  * @param config - DataClient configuration
- * @param getTokenFn - Function to get user token
- * @param getClientTokenFn - Function to get client token
+ * @param _getTokenFn - Not used: the logout URL carries no token (kept for API compatibility)
+ * @param _getClientTokenFn - Not used: the logout URL carries no token (kept for API compatibility)
  * @param clearCacheFn - Function to clear HTTP cache
  * @param redirectUrl - Optional redirect URL after logout (defaults to logoutUrl or loginUrl)
  * @param _misoClient - MisoClient instance (not used, kept for API compatibility)
  */
 export async function logout(
   config: DataClientConfig,
-  getTokenFn: () => string | null,
-  getClientTokenFn: () => Promise<string | null>,
+  _getTokenFn: () => string | null,
+  _getClientTokenFn: () => Promise<string | null>,
   clearCacheFn: () => void,
   redirectUrl?: string,
   _misoClient?: MisoClient | null,
 ): Promise<void> {
   if (!isBrowser()) return;
 
-  const token = getTokenFn();
-  const clientToken = await getClientTokenFn();
   clearLocalStorageTokens(
     config.tokenKeys || ["token", "accessToken", "authToken"],
   );
@@ -249,7 +247,5 @@ export async function logout(
     "redirect",
     buildAbsoluteRedirectUrl(finalRedirectUrl),
   );
-  if (clientToken) logoutUrl.searchParams.set("x-client-token", clientToken);
-  if (token) logoutUrl.searchParams.set("token", token);
   performRedirect(logoutUrl.toString());
 }
