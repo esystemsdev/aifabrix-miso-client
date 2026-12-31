@@ -321,7 +321,10 @@ describe("redirectToLogin joins controllerUrl + loginUrl via joinApiRoot", () =>
       const expectedPrefix = `${controllerUrl}${loginPath}`;
       expect(mockWindow.location.href).toContain(expectedPrefix);
       expect(mockWindow.location.href).toContain("redirect=");
-      expect(mockWindow.location.href).toContain("x-client-token=ct");
+      expect(mockWindow.location.href).not.toContain("x-client-token");
+      expect([
+        ...new URL(mockWindow.location.href).searchParams.keys(),
+      ]).toEqual(["redirect"]);
     },
   );
 

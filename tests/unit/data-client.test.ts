@@ -17,6 +17,11 @@ import {
 import { DataMasker } from "../../src/utils/data-masker";
 import jwt from "jsonwebtoken";
 
+/** Query parameter names of a redirect URL, sorted. */
+function queryKeys(href: string): string[] {
+  return [...new URL(href).searchParams.keys()].sort();
+}
+
 // Mock MisoClient - create a factory function that returns fresh mocks for each instance
 jest.mock("../../src/miso-client", () => {
   const createMockMisoClientInstance = () => ({
@@ -555,9 +560,8 @@ describe("DataClient", () => {
       expect(mockWindow.location.href).toContain(
         "redirect=https%3A%2F%2Fexample.com%2Fcurrent-page",
       );
-      expect(mockWindow.location.href).toContain(
-        "x-client-token=test-client-token",
-      );
+      expect(queryKeys(mockWindow.location.href)).toEqual(["redirect"]);
+      expect(mockWindow.location.href).not.toContain("test-client-token");
     });
 
     it("should redirect to login with custom redirect URL", async () => {
@@ -576,9 +580,8 @@ describe("DataClient", () => {
       expect(mockWindow.location.href).toContain(
         "redirect=https%3A%2F%2Fexample.com%2Fdashboard",
       );
-      expect(mockWindow.location.href).toContain(
-        "x-client-token=test-client-token",
-      );
+      expect(queryKeys(mockWindow.location.href)).toEqual(["redirect"]);
+      expect(mockWindow.location.href).not.toContain("test-client-token");
     });
 
     it("should redirect to login when misoClient is not available", async () => {
@@ -671,10 +674,9 @@ describe("DataClient", () => {
       expect(mockWindow.location.href).toContain(
         "redirect=https%3A%2F%2Fexample.com%2Flogin",
       );
-      expect(mockWindow.location.href).toContain(
-        "x-client-token=test-client-token",
-      );
-      expect(mockWindow.location.href).toContain("token=test-token-123");
+      expect(queryKeys(mockWindow.location.href)).toEqual(["redirect"]);
+      expect(mockWindow.location.href).not.toContain("test-client-token");
+      expect(mockWindow.location.href).not.toContain("test-token-123");
       expect((dataClient as any).getToken()).toBeNull();
     });
 
@@ -694,10 +696,9 @@ describe("DataClient", () => {
       expect(mockWindow.location.href).toContain(
         "redirect=https%3A%2F%2Fexample.com%2Fhome",
       );
-      expect(mockWindow.location.href).toContain(
-        "x-client-token=test-client-token",
-      );
-      expect(mockWindow.location.href).toContain("token=test-token-123");
+      expect(queryKeys(mockWindow.location.href)).toEqual(["redirect"]);
+      expect(mockWindow.location.href).not.toContain("test-client-token");
+      expect(mockWindow.location.href).not.toContain("test-token-123");
       expect((dataClient as any).getToken()).toBeNull();
     });
 
@@ -1196,9 +1197,8 @@ describe("DataClient", () => {
       expect(mockWindow.location.href).toContain(
         "redirect=https%3A%2F%2Fexample.com%2Fcurrent-page",
       );
-      expect(mockWindow.location.href).toContain(
-        "x-client-token=test-client-token",
-      );
+      expect(queryKeys(mockWindow.location.href)).toEqual(["redirect"]);
+      expect(mockWindow.location.href).not.toContain("test-client-token");
     }, 10000);
   });
 
