@@ -321,6 +321,7 @@ profiles:
               make ui-typecheck
               make ui-test
               make ui-build
+              make ui-bundle-budget
       - { id: ci-security-needs-current, file: .github/workflows/enterprise-deployment.yml, format: yaml, path: jobs.security-scan.needs, expected: test }
       - { id: ci-docker-needs-current, file: .github/workflows/enterprise-deployment.yml, format: yaml, path: jobs.docker-test.needs, expected: test }
       - { id: ci-python-current-scoped, file: .github/workflows/enterprise-deployment.yml, format: yaml, path: "jobs.test.steps[1].with.python-version", expected: "3.14" }
