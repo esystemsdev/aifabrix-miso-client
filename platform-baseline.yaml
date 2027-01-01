@@ -32,7 +32,7 @@ platform:
   lockfileVersion: "9.0"
   minimumReleaseAge: 4320
   parsers:
-    yamlDefault: "^4.3.2"
+    yamlDefault: "^4.3.3"
     yamlMori: "^5.4.2"
     toml: "1.9.1"
   dependencies:
